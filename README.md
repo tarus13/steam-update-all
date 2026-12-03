@@ -16,10 +16,12 @@ supported yet (no Mac to test on).
 
 ## Install
 
-**Windows:** download `steam-update-all.exe` from the latest release and double-click it.
+Downloads are on the [Releases](../../releases/latest) page.
+
+**Windows:** download `steam-update-all.exe` and double-click it.
 Answer **Yes**. Double-click it again later to uninstall.
 
-**Linux:** download `steam-update-all`, then run:
+**Linux:** download `steam-update-all` (it runs on any x86_64 Linux), then run:
 
 ```sh
 chmod +x steam-update-all

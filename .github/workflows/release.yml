@@ -1,0 +1,89 @@
+name: Release
+
+# Push a tag like v1.0 to publish a release. Every quality gate in ci.yml runs first;
+# nothing is published unless all of them pass.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    uses: ./.github/workflows/ci.yml
+
+  build:
+    name: Build for ${{ matrix.name }}
+    needs: checks
+    strategy:
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-musl   # static: runs on any x86_64 Linux
+            file: steam-update-all
+          - name: Windows
+            os: windows-latest
+            target: x86_64-pc-windows-msvc
+            file: steam-update-all.exe
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Tag matches the program version
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          version=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
+          case "$version" in
+            "$tag"|"$tag".*) echo "tag v$tag, program $version: ok" ;;
+            *) echo "::error::tag $GITHUB_REF_NAME doesn't match Cargo.toml version $version"; exit 1 ;;
+          esac
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - if: matrix.name == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Build
+        shell: bash
+        env:
+          # Windows: bundle the C runtime so no Visual C++ redistributable is needed.
+          RUSTFLAGS: ${{ matrix.name == 'Windows' && '-C target-feature=+crt-static' || '' }}
+        run: cargo build --release --locked --target ${{ matrix.target }}
+      - name: Smoke test
+        shell: bash
+        env:
+          STEAM_UPDATE_ALL_NO_DIALOGS: "1"
+        run: |
+          out=$(target/${{ matrix.target }}/release/${{ matrix.file }} --version | tr -d '\r')
+          echo "$out"
+          test "$out" = "$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-${{ matrix.name }}
+          path: target/${{ matrix.target }}/release/${{ matrix.file }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish the GitHub release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum steam-update-all steam-update-all.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" \
+            --title "Steam Update All $GITHUB_REF_NAME" \
+            --notes-file RELEASE_NOTES.md \
+            dist/steam-update-all dist/steam-update-all.exe dist/SHA256SUMS.txt
