@@ -1,108 +1,43 @@
 # Steam Update All
 
-Steam holds back updates for games you haven't played lately, and it has no button to start
-them all. This adds one: an **Update All** button on Steam's Downloads page, just above
-"Up Next".
+Steam delays updates for games you haven't played recently and has no button to start them all.
+This adds an **Update All** button to the Downloads page, above "Up Next".
 
-- It turns blue with a count ("Update All (5)") when updates are waiting, and is greyed out
-  when there's nothing to do.
-- One click starts every waiting update. This is the same as clicking each game's own
-  download button on that page.
-- Steam's files are never changed, so Steam updates don't remove the button. It is added
-  again each time Steam opens.
-
-Works on **Linux** (native, `~/.steam` and Flatpak Steam) and **Windows**. macOS isn't
-supported yet (no Mac to test on).
+Linux and Windows. macOS is not supported yet.
 
 ## Install
 
-Downloads are on the [Releases](../../releases/latest) page.
+Download from [Releases](../../releases/latest), then:
 
-**Windows:** download `steam-update-all.exe` and double-click it.
-Answer **Yes**. Double-click it again later to uninstall.
+- **Windows:** double-click `steam-update-all.exe` and click **Yes**. Double-click it again to uninstall.
+- **Linux:** `chmod +x steam-update-all && ./steam-update-all install`
+  (`uninstall` and `status` also work).
 
-**Linux:** download `steam-update-all` (it runs on any x86_64 Linux), then run:
+Restart Steam once after the first install.
 
-```sh
-chmod +x steam-update-all
-./steam-update-all install
-```
+## Safety
 
-The first time only, **restart Steam** (Steam menu > Exit, then open Steam again). Then open
-the Downloads page.
+- **Your account is never touched.** The button only reads the download list, starts waiting
+  updates, and looks up the "Up Next" label in your language. A test fails the build if it uses
+  anything else.
+- **Local only.** The program talks to Steam on your computer through Steam's debug port (the
+  one Decky Loader and Millennium use), and to nothing else. While that port is open, other
+  programs on your computer could also control Steam. Uninstall closes the port unless it was
+  already open before.
+- **Valve's rules are Valve's.** This changes Steam's interface, not any game. Use at your own
+  discretion.
 
-To remove it: `steam-update-all uninstall` (Linux), or double-click the program again
-(Windows). Uninstall undoes exactly what install did, and nothing more.
-`steam-update-all status` shows what is set up.
+## Development
 
-## What it does and doesn't touch
+Run `tools/check.sh` to run all of the checks below. CI runs them on Linux and Windows, and
+the release workflow runs them again before publishing.
 
-**Your Steam account is never touched.** The button may use only three things inside Steam:
-
-| Used | Why |
-|---|---|
-| `SteamClient.Downloads.RegisterForDownloadItems` | read the download list |
-| `SteamClient.Downloads.ResumeAppUpdate` | start one waiting update |
-| `LocalizationManager.LocalizeString` | find the "Up Next" heading in your Steam language |
-
-An automated test fails the build if the button code ever uses anything else: sign-in,
-store, friends, settings, the network, or reloading pages.
-
-The helper program only ever connects to `127.0.0.1`. It never contacts Valve or anyone
-else, and it never reads or stores any login data.
-
-### The trade-off you should know about
-
-The button is added through Steam's **debug port**. This is a local-only port (8080) that
-Steam opens when the file `.cef-enable-remote-debugging` exists in its folder. Install
-creates that file if it's missing. Decky Loader and Millennium use the same mechanism.
-
-While that port is open, **any program already running on your computer** could use it to
-control the signed-in Steam app. Other computers can't reach it. If you already use Decky
-Loader, the port is already open and nothing changes. If you don't, you're accepting a small
-new local risk. Uninstall removes the file again, unless it was already there before (for
-example, Decky's).
-
-**Valve:** this changes how Steam's own interface looks, the same way Decky Loader and
-Millennium do, and it doesn't touch games. Valve makes its own rules, though, and this
-project can't promise how Valve will treat it. Use it at your own discretion.
-
-## How it works
-
-- `button/update-all.js` is the button. It finds the Downloads page, adds the button, keeps
-  its count up to date from Steam's download list, and on click calls `ResumeAppUpdate` for
-  each waiting update.
-- `src/` is the helper, written in Rust. It runs in the background: a systemd user service
-  on Linux, the per-user Run key on Windows. It watches for Steam's main window and adds the
-  button through the debug port. The button code is fingerprinted, so a new version replaces
-  the old one in an already-open Steam without a restart.
-
-## Quality gates
-
-Every push runs these on Linux and Windows (`.github/workflows/ci.yml`). Run them all
-locally with `tools/check.sh`.
-
-| Gate | Tool | Rule |
+| Check | Tool | Requirement |
 |---|---|---|
-| Unit tests | Vitest (button), `cargo test` (helper) | all pass, against a fake Steam only |
-| Coverage | V8 (button), cargo-llvm-cov (helper) | feeds the CRAP score |
-| CRAP score | `tools/crap.py` (lizard + LCOV) | no function above 30 |
-| Mutation tests | Stryker (button), cargo-mutants (helper) | button ≥ 85%; helper: no missed mutants |
-| Safety | `tests/js/steam-api-allowlist.test.js` | button uses only the three allowed Steam calls |
-| Style | rustfmt, clippy `-D warnings` | clean |
-
-The tests never touch a real Steam. The helper's own tests use a fake debug-port server,
-temporary folders and a fake `systemctl`. Tests that would write the Windows registry run
-only on CI machines.
-
-Locally, `tools/check.sh` runs the tests in a private, empty network where a real Steam's
-debug port doesn't exist. Mutation testing deliberately breaks code, and a broken copy might
-ignore the test port, so this matters. As a second guard, the tests that start the real
-program refuse to run if they can see a Steam debug port at all.
-
-Not covered by automated tests:
-- The Windows Yes/No dialog boxes. They're checked by hand.
-- The endless service loop. Its parts are tested individually.
+| Unit tests | Vitest, `cargo test` | pass, against a fake Steam |
+| CRAP score | `tools/crap.py` | ≤ 30 per function |
+| Mutation tests | Stryker, cargo-mutants | ≥ 85% button, no missed mutants in the program |
+| Lint | rustfmt, clippy | clean |
 
 ## License
 
