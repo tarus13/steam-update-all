@@ -9,6 +9,8 @@ export PATH="$HOME/.cargo/bin:$PATH"
 PY=python3
 [ -x tools/.venv/bin/python ] && PY=tools/.venv/bin/python
 
+mkdir -p reports
+
 echo "== Rust: format, lint"
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings

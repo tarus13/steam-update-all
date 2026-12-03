@@ -24,13 +24,17 @@ pub struct SystemRunner;
 
 impl Runner for SystemRunner {
     fn run(&mut self, program: &str, args: &[&str]) -> io::Result<()> {
-        let status = Command::new(program).args(args).status()?;
-        if status.success() {
+        // Output is captured so harmless failures (e.g. stopping a service that isn't
+        // running yet) don't print noise; it's included in the error when it matters.
+        let output = Command::new(program).args(args).output()?;
+        if output.status.success() {
             Ok(())
         } else {
             Err(io::Error::other(format!(
-                "{program} {} failed: {status}",
-                args.join(" ")
+                "{program} {} failed ({}): {}",
+                args.join(" "),
+                output.status,
+                String::from_utf8_lossy(&output.stderr).trim()
             )))
         }
     }

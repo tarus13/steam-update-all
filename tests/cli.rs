@@ -54,9 +54,9 @@ impl World {
     fn new() -> World {
         let dir = tempfile::tempdir().unwrap();
         let home = dir.path().to_path_buf();
-        let steam = home.join(".local/share/Steam");
+        let steam = home.join(".local").join("share").join("Steam");
         fs::create_dir_all(steam.join("steamapps")).unwrap();
-        let download = home.join("Downloads/steam-update-all");
+        let download = home.join("Downloads").join("steam-update-all");
         fs::create_dir_all(download.parent().unwrap()).unwrap();
         fs::write(&download, b"binary").unwrap();
         World {
@@ -75,12 +75,15 @@ impl World {
     }
 
     fn config(&self) -> PathBuf {
-        self.home.join(".config/steam-update-all")
+        self.home.join(".config").join("steam-update-all")
     }
 
     fn installed(&self) -> PathBuf {
         self.home
-            .join(".local/share/steam-update-all/steam-update-all")
+            .join(".local")
+            .join("share")
+            .join("steam-update-all")
+            .join("steam-update-all")
     }
 }
 
@@ -330,21 +333,6 @@ fn uninstall_from_the_installed_copy() {
         !out.iter().any(|l| l.starts_with("You can now delete")),
         "Linux needs no hint"
     );
-
-    cli::install(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).unwrap();
-    let mut r = FakeRunner::default();
-    let mut c = ctx(&w, &down, &mut r, &installed);
-    c.os = Os::Windows;
-    // Windows autostart isn't available in a Linux test run; skip straight to the message logic.
-    if cfg!(windows) {
-        // Touches the real Run key: only on throwaway CI machines.
-        if std::env::var_os("STEAM_UPDATE_ALL_CI").is_some() {
-            let out = cli::uninstall(&mut c).unwrap();
-            assert!(out.last().unwrap().starts_with("You can now delete"));
-        }
-    } else {
-        assert!(cli::uninstall(&mut c).is_err());
-    }
 }
 
 #[test]
@@ -455,4 +443,34 @@ fn status_reports_the_setup() {
     let mut c = ctx(&w, &down, &mut r, &w.download);
     c.env = Env::default();
     assert!(cli::status(&mut c).is_err());
+}
+
+#[test]
+fn removing_the_installed_copy() {
+    let w = World::new();
+    let other = w.home.join("other");
+    fs::write(&other, b"x").unwrap();
+    // Some other copy: deleted, quietly.
+    assert_eq!(
+        cli::remove_installed_copy(Os::Linux, &w.download, &other).unwrap(),
+        None
+    );
+    assert!(!other.exists());
+    // Already gone: fine.
+    assert_eq!(
+        cli::remove_installed_copy(Os::Linux, &w.download, &other).unwrap(),
+        None
+    );
+    // It's the running program: kept; Windows users get told where it is.
+    let me = &w.download;
+    assert_eq!(cli::remove_installed_copy(Os::Linux, me, me).unwrap(), None);
+    assert_eq!(
+        cli::remove_installed_copy(Os::Windows, me, me).unwrap(),
+        Some(format!("You can now delete {}.", me.display()))
+    );
+    assert!(me.exists());
+    // A folder in the way: reported.
+    let dir = w.home.join("a-folder");
+    fs::create_dir(&dir).unwrap();
+    assert!(cli::remove_installed_copy(Os::Linux, me, &dir).is_err());
 }

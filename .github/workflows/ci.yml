@@ -62,7 +62,8 @@ jobs:
       - name: Lint
         run: cargo clippy --all-targets -- -D warnings
       - name: Tests with coverage
-        run: cargo llvm-cov --lcov --output-path reports/rust.lcov
+        shell: bash
+        run: mkdir -p reports && cargo llvm-cov --lcov --output-path reports/rust.lcov
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"

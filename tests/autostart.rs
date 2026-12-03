@@ -160,6 +160,8 @@ fn system_runner_reports_exit_status() {
     r.run("true", &[]).unwrap();
     let err = r.run("false", &["x"]).unwrap_err();
     assert!(err.to_string().contains("false x failed"));
+    let err = r.run("sh", &["-c", "echo oops >&2; exit 3"]).unwrap_err();
+    assert!(err.to_string().ends_with(": oops"), "{err}");
     assert!(r.run("/definitely/not/a/program", &[]).is_err());
 }
 

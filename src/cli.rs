@@ -178,7 +178,7 @@ fn undo_flag(saved: Option<&State>) -> io::Result<Option<String>> {
 }
 
 /// Deletes the installed copy of the helper (unless it is the program running right now).
-fn remove_installed_copy(os: Os, current_exe: &Path, exe: &Path) -> io::Result<Option<String>> {
+pub fn remove_installed_copy(os: Os, current_exe: &Path, exe: &Path) -> io::Result<Option<String>> {
     if same_file(current_exe, exe) {
         return Ok((os == Os::Windows).then(|| format!("You can now delete {}.", exe.display())));
     }
