@@ -1,0 +1,8 @@
+/target
+/tools/.venv
+node_modules/
+/coverage
+/reports
+mutants.out*/
+.stryker-tmp/
+__pycache__/

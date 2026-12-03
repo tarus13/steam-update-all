@@ -1,0 +1,223 @@
+/*
+ * Steam Update All: the button.
+ *
+ * Injected into Steam's main window by the helper. Adds an "Update All" button above the
+ * "Up Next" section of the Downloads page. Clicking it starts every waiting update, exactly
+ * like pressing each game's own download button.
+ *
+ * Safety rule (enforced by tests/steam-api-allowlist.test.js): this file may only use
+ *   SteamClient.Downloads.RegisterForDownloadItems   (read the download list)
+ *   SteamClient.Downloads.ResumeAppUpdate            (start one update)
+ *   LocalizationManager.LocalizeString               (find "Up Next" in the user's language)
+ * Nothing that touches the account, store, friends, settings or the network.
+ */
+const HKUpdateAll = (() => {
+  const ROW_ID = "hk-update-all-row";
+  const LOCAL_CLIENT = "0";
+  const UP_NEXT_TOKEN = "#Downloads_Section_Current";
+  const FALLBACK_HEADING = "Up Next";
+  const BLUE = "linear-gradient(to right, #47bfff 5%, #1a44c2 60%)";
+  const STARTED_MS = 2500;
+
+  /** App ids that are waiting: on this computer, not finished, not already downloading. */
+  function pendingAppIds(items) {
+    if (!Array.isArray(items)) return [];
+    return items
+      .filter((group) => group && String(group.remote_client_id) === LOCAL_CLIENT)
+      .flatMap((group) => (Array.isArray(group.item_data) ? group.item_data : []))
+      .filter((d) => d && !d.completed && !d.active)
+      .map((d) => d.appid);
+  }
+
+  /** The "Up Next" heading text in the user's Steam language. */
+  function upNextHeading(localization) {
+    try {
+      const text = localization && localization.LocalizeString(UP_NEXT_TOKEN);
+      if (typeof text === "string" && text && text !== UP_NEXT_TOKEN) return text;
+    } catch (_) {
+      // fall through to English
+    }
+    return FALLBACK_HEADING;
+  }
+
+  /** The Downloads-page panel whose heading starts with `heading`, or null. */
+  function findUpNextPanel(doc, heading) {
+    const wanted = heading.trim().toLowerCase();
+    for (const h3 of doc.querySelectorAll("h3")) {
+      const first = h3.querySelector("span");
+      if (first && first.textContent.trim().toLowerCase().startsWith(wanted)) {
+        return h3.closest(".Panel");
+      }
+    }
+    return null;
+  }
+
+  function plural(n) {
+    return n === 1 ? "" : "s";
+  }
+
+  function label(n) {
+    return n > 0 ? `Update All (${n})` : "Update All";
+  }
+
+  function tooltip(n) {
+    return n > 0 ? `Start all ${n} waiting update${plural(n)} now` : "No updates are waiting";
+  }
+
+  function startedLabel(n) {
+    return `Started ${n} update${plural(n)}`;
+  }
+
+  /** Show `n` waiting updates on the button (blue and enabled when n > 0). */
+  function renderState(btn, n) {
+    if (btn.dataset.busy) return;
+    btn.textContent = label(n);
+    btn.title = tooltip(n);
+    btn.disabled = n === 0;
+    btn.style.opacity = n > 0 ? "1" : "0.5";
+    if (n > 0) {
+      btn.style.setProperty("background", BLUE, "important");
+      btn.style.setProperty("color", "#ffffff", "important");
+    } else {
+      btn.style.removeProperty("background");
+      btn.style.removeProperty("color");
+    }
+  }
+
+  /** Ask Steam to start each update. Returns how many were started. */
+  function startAll(downloads, ids) {
+    for (const id of ids) downloads.ResumeAppUpdate(id, LOCAL_CLIENT);
+    return ids.length;
+  }
+
+  function createRow(doc, onClick) {
+    const row = doc.createElement("div");
+    row.id = ROW_ID;
+    row.style.cssText = "display:flex;justify-content:flex-end;padding:20px 50px 0 24px;";
+    const btn = doc.createElement("button");
+    btn.type = "button";
+    btn.className = "DialogButton _DialogLayout Secondary Focusable";
+    btn.style.cssText = "width:auto;min-width:0;padding:10px 24px;";
+    btn.addEventListener("click", () => onClick(btn));
+    row.appendChild(btn);
+    return row;
+  }
+
+  /**
+   * Make sure the button sits directly above the Up Next panel.
+   * Returns "absent" (not on the Downloads page), "present" or "added".
+   */
+  function ensureButton(state) {
+    const panel = findUpNextPanel(state.doc, state.heading);
+    if (!panel) return "absent";
+    const existing = state.doc.getElementById(ROW_ID);
+    if (existing && existing.nextElementSibling === panel) return "present";
+    if (existing) existing.remove();
+    const row = createRow(state.doc, (btn) => onClick(state, btn));
+    panel.parentElement.insertBefore(row, panel);
+    renderState(row.firstChild, state.pending.length);
+    return "added";
+  }
+
+  function onClick(state, btn) {
+    const ids = state.pending.slice();
+    if (ids.length === 0) return;
+    const started = startAll(state.downloads, ids);
+    btn.dataset.busy = "1";
+    btn.textContent = startedLabel(started);
+    btn.disabled = true;
+    state.win.setTimeout(() => {
+      delete btn.dataset.busy;
+      renderState(btn, state.pending.length);
+    }, STARTED_MS);
+  }
+
+  function refresh(state) {
+    const btn = state.doc.querySelector(`#${ROW_ID} button`);
+    if (btn) renderState(btn, state.pending.length);
+  }
+
+  function steamApi(win) {
+    const host = win.opener && win.opener.SteamClient ? win.opener : win;
+    const downloads = host.SteamClient && host.SteamClient.Downloads;
+    if (!downloads) return null;
+    if (typeof downloads.ResumeAppUpdate !== "function") return null;
+    if (typeof downloads.RegisterForDownloadItems !== "function") return null;
+    return { downloads, localization: host.LocalizationManager };
+  }
+
+  /**
+   * Install the button into Steam's main window `win`. Safe to call repeatedly:
+   * the same `version` is a no-op, a different one replaces the old code cleanly.
+   * Returns "already", "no-api" or "injected".
+   */
+  function install(win, version) {
+    const old = win.__hkUpdateAll;
+    if (old && old.v === version) return "already";
+    if (old && typeof old.cleanup === "function") {
+      try {
+        old.cleanup();
+      } catch (_) {
+        // an older copy failing to clean up must not block the new one
+      }
+    }
+    const stale = win.document.getElementById(ROW_ID);
+    if (stale) stale.remove();
+
+    const api = steamApi(win);
+    if (!api) return "no-api";
+
+    const state = {
+      win,
+      doc: win.document,
+      downloads: api.downloads,
+      heading: upNextHeading(api.localization),
+      pending: [],
+    };
+    const me = { v: version };
+    win.__hkUpdateAll = me;
+
+    const handle = api.downloads.RegisterForDownloadItems((_paused, items) => {
+      state.pending = pendingAppIds(items);
+      refresh(state);
+    });
+
+    let queued = false;
+    const observer = new win.MutationObserver(() => {
+      if (queued) return;
+      queued = true;
+      win.requestAnimationFrame(() => {
+        queued = false;
+        ensureButton(state);
+      });
+    });
+    observer.observe(win.document.body, { childList: true, subtree: true });
+
+    me.cleanup = () => {
+      observer.disconnect();
+      if (handle && typeof handle.unregister === "function") handle.unregister();
+      const row = win.document.getElementById(ROW_ID);
+      if (row) row.remove();
+    };
+    win.addEventListener("unload", me.cleanup);
+
+    ensureButton(state);
+    return "injected";
+  }
+
+  return {
+    ROW_ID,
+    pendingAppIds,
+    upNextHeading,
+    findUpNextPanel,
+    label,
+    tooltip,
+    startedLabel,
+    renderState,
+    startAll,
+    ensureButton,
+    install,
+  };
+})();
+
+if (typeof module !== "undefined" && module.exports) module.exports = HKUpdateAll;

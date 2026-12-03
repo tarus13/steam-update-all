@@ -1,0 +1,133 @@
+//! Keeps the button present in every open Steam main window.
+
+use std::collections::{HashMap, HashSet};
+use std::time::{Duration, Instant};
+
+use crate::devtools::DevTools;
+use crate::targets::main_windows;
+
+/// How often to look again while Steam is running.
+pub const POLL_STEAM_UP: Duration = Duration::from_secs(5);
+/// How often to look again while Steam is closed.
+pub const POLL_STEAM_DOWN: Duration = Duration::from_secs(15);
+/// How often to re-check a window that already has the button.
+pub const RECHECK: Duration = Duration::from_secs(60);
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Event {
+    /// The button was put into window `id`.
+    Injected(String),
+    /// Window `id` doesn't offer the download controls (Steam changed?).
+    NoApi(String),
+    /// Window `id` couldn't be reached or the script failed.
+    Failed(String, String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Tick {
+    pub steam_up: bool,
+    pub events: Vec<Event>,
+}
+
+impl Tick {
+    /// How long to wait before the next tick.
+    pub fn next_poll(&self) -> Duration {
+        if self.steam_up {
+            POLL_STEAM_UP
+        } else {
+            POLL_STEAM_DOWN
+        }
+    }
+}
+
+pub struct Injector {
+    expression: String,
+    recheck: Duration,
+    checked: HashMap<String, Instant>,
+}
+
+impl Injector {
+    pub fn new(expression: String, recheck: Duration) -> Self {
+        Injector {
+            expression,
+            recheck,
+            checked: HashMap::new(),
+        }
+    }
+
+    /// Windows currently remembered as checked (for tests and status).
+    pub fn checked_windows(&self) -> usize {
+        self.checked.len()
+    }
+
+    /// One pass: find Steam's main windows and add the button where needed.
+    pub fn tick(&mut self, devtools: &impl DevTools, now: Instant) -> Tick {
+        let targets = match devtools.list_targets() {
+            Ok(t) => t,
+            Err(_) => {
+                self.checked.clear();
+                return Tick {
+                    steam_up: false,
+                    events: Vec::new(),
+                };
+            }
+        };
+        let mut events = Vec::new();
+        let mut live = HashSet::new();
+        for target in main_windows(&targets) {
+            live.insert(target.id.clone());
+            if let Some(last) = self.checked.get(&target.id)
+                && now.duration_since(*last) < self.recheck
+            {
+                continue;
+            }
+            let Some(ws_url) = target.ws_url.as_deref() else {
+                continue;
+            };
+            match devtools.evaluate(ws_url, &self.expression) {
+                Ok(answer) => {
+                    match answer.as_str() {
+                        "injected" => events.push(Event::Injected(target.id.clone())),
+                        "no-api" => events.push(Event::NoApi(target.id.clone())),
+                        _ => {}
+                    }
+                    self.checked.insert(target.id.clone(), now);
+                }
+                Err(e) => events.push(Event::Failed(target.id.clone(), e.to_string())),
+            }
+        }
+        self.checked.retain(|id, _| live.contains(id));
+        Tick {
+            steam_up: true,
+            events,
+        }
+    }
+}
+
+/// Human-readable log line for an event.
+pub fn describe(event: &Event) -> String {
+    match event {
+        Event::Injected(id) => format!("button added to Steam window {id}"),
+        Event::NoApi(id) => format!(
+            "Steam window {id} has no download controls; a Steam update may have changed them"
+        ),
+        Event::Failed(id, why) => format!("could not update Steam window {id}: {why}"),
+    }
+}
+
+/// The service loop. `keep_going` lets tests stop it; the real service never stops.
+pub fn run(
+    devtools: &impl DevTools,
+    injector: &mut Injector,
+    mut sleep: impl FnMut(Duration),
+    mut keep_going: impl FnMut() -> bool,
+    mut log: impl FnMut(&str),
+) {
+    while keep_going() {
+        let tick = injector.tick(devtools, Instant::now());
+        for event in &tick.events {
+            log(&describe(event));
+        }
+        sleep(tick.next_poll());
+    }
+}
