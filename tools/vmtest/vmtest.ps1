@@ -47,6 +47,7 @@ function Sua([string[]]$ArgList) {
     # Start-Process rejects an empty -ArgumentList, so only pass it when there are arguments.
     if ($ArgList.Count -gt 0) { $opts.ArgumentList = $ArgList }
     $p = Start-Process @opts
+    $null = $p.Handle   # without this, PowerShell reports no exit code for -PassThru processes
     $done = $p.WaitForExit(60000)
     Remove-Item Env:\STEAM_UPDATE_ALL_NO_DIALOGS
     if (-not $done) {
