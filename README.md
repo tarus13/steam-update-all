@@ -15,6 +15,10 @@ Download from [Releases](../../releases/latest), then:
 
 Restart Steam once after the first install.
 
+**Norton** may remove the Windows program as `IDP.Generic`. This is a false positive: Norton
+reacts to the program talking to Steam's built-in browser. On VirusTotal, 68 of 69 engines
+find nothing.
+
 ## Safety
 
 - **Your account is never touched.** The button only reads the download list, starts waiting
