@@ -214,7 +214,11 @@ describe("ensureButton", () => {
     expect(btn.type).toBe("button");
     expect(btn.className).toBe("DialogButton _DialogLayout Secondary Focusable");
     expect(btn.style.width).toBe("auto");
-    expect(btn.style.padding).toBe("10px 24px");
+    expect(btn.style.padding).toBe("6px 12px");
+    expect(btn.style.lineHeight).toBe("18px");
+    expect(btn.style.fontSize).toBe("14px");
+    expect(btn.style.height).toBe("auto");
+    expect(btn.style.minHeight).toBe("0px");
     expect(btn.textContent).toBe("Update All");
   });
 

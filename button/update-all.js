@@ -97,7 +97,9 @@ const HKUpdateAll = (() => {
     const btn = doc.createElement("button");
     btn.type = "button";
     btn.className = "DialogButton _DialogLayout Secondary Focusable";
-    btn.style.cssText = "width:auto;min-width:0;padding:10px 24px;";
+    // Sized like Steam's "This Device" box: 14px text, 18px line, 6px/12px padding (30px tall).
+    btn.style.cssText =
+      "width:auto;min-width:0;height:auto;min-height:0;padding:6px 12px;line-height:18px;font-size:14px;";
     btn.addEventListener("click", () => onClick(btn));
     row.appendChild(btn);
     return row;
