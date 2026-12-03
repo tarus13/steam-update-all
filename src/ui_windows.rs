@@ -1,7 +1,7 @@
 //! Dialog boxes on Windows (the program has no console window there).
 
 use std::process::ExitCode;
-use steam_update_all::cli::Command;
+use steam_update_all::cli::{Choice, Command};
 use steam_update_all::paths::{self, CURRENT_OS, Env};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     IDYES, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_YESNO, MessageBoxW,
@@ -49,9 +49,9 @@ fn is_installed() -> bool {
 }
 
 /// Double-clicked: offer to install, or to uninstall if already installed.
-pub fn choose_interactive() -> Option<Command> {
+pub fn choose_interactive() -> Choice {
     if !dialogs() {
-        return None;
+        return Choice::NotInteractive;
     }
     let installed = is_installed();
     let (question, command) = if installed {
@@ -66,5 +66,9 @@ pub fn choose_interactive() -> Option<Command> {
             Command::Install,
         )
     };
-    (message_box(question, MB_YESNO | MB_ICONQUESTION) == IDYES).then_some(command)
+    if message_box(question, MB_YESNO | MB_ICONQUESTION) == IDYES {
+        Choice::Run(command)
+    } else {
+        Choice::Declined
+    }
 }

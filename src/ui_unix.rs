@@ -1,7 +1,7 @@
 //! Terminal output (Linux and other non-Windows systems).
 
 use std::process::ExitCode;
-use steam_update_all::cli::Command;
+use steam_update_all::cli::Choice;
 
 pub fn show(text: &str) -> ExitCode {
     println!("{text}");
@@ -14,6 +14,6 @@ pub fn fail(text: &str) -> ExitCode {
 }
 
 /// On Linux, running with no arguments just shows the help.
-pub fn choose_interactive() -> Option<Command> {
-    None
+pub fn choose_interactive() -> Choice {
+    Choice::NotInteractive
 }

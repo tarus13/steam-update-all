@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use steam_update_all::autostart::SystemRunner;
-use steam_update_all::cli::{self, Command, Context};
+use steam_update_all::cli::{self, Choice, Command, Context};
 use steam_update_all::devtools::Local;
 use steam_update_all::injector::{self, Injector};
 use steam_update_all::paths::{self, CURRENT_OS, Env};
@@ -23,8 +23,9 @@ fn main() -> ExitCode {
         Command::Version => ui::show(env!("CARGO_PKG_VERSION")),
         Command::Install | Command::Uninstall | Command::Status => execute(command),
         Command::Interactive => match ui::choose_interactive() {
-            Some(c) => execute(c),
-            None => ui::show(cli::HELP),
+            Choice::Run(c) => execute(c),
+            Choice::Declined => ExitCode::SUCCESS,
+            Choice::NotInteractive => ui::show(cli::HELP),
         },
     }
 }

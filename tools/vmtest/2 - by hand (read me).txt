@@ -1,0 +1,21 @@
+STEP 2: try the double-click dialogs by hand
+
+After step 1, a folder opens with "steam-update-all.exe" in it.
+
+A. Double-click steam-update-all.exe.
+   Expect: "Add an "Update All" button to Steam's Downloads page?" with Yes / No.
+   (If Windows shows "Windows protected your PC", click "More info" > "Run anyway":
+    the test build isn't signed.)
+   Click NO.  Expect: the box closes and nothing else happens.
+
+B. Double-click it again. Click YES.
+   Expect: "Steam Update All is installed and running." and "Restart Steam once...".
+   Click OK.
+
+C. Double-click it again.
+   Expect: "Steam Update All is installed. Uninstall it?"  Click YES.
+   Expect: "Steam Update All is uninstalled." and "Removed Steam's debug flag...".
+   Click OK.
+
+Note anything that looked wrong, unclear or ugly (wording, icons, layout).
+Then run "3 - finish and clean up.cmd".

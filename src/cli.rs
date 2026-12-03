@@ -25,6 +25,17 @@ pub enum Command {
     Interactive,
 }
 
+/// The answer when the program is started with no arguments.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Choice {
+    /// The user picked something to do.
+    Run(Command),
+    /// The user said no: just exit.
+    Declined,
+    /// No way to ask (terminal, or dialogs turned off): show the usage help.
+    NotInteractive,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UsageError(pub String);
 
