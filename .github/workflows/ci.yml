@@ -3,12 +3,19 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "LICENSE"]  # text-only changes don't need the full test run
   pull_request:
+    paths-ignore: ["**.md", "LICENSE"]
   workflow_dispatch:
   workflow_call: # the release workflow runs every check first
 
 permissions:
   contents: read
+
+# A newer push to the same branch replaces a run that is still going.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
