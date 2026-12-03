@@ -22,20 +22,28 @@ fn main() -> ExitCode {
         Command::Help => ui::show(cli::HELP),
         Command::Version => ui::show(env!("CARGO_PKG_VERSION")),
         Command::Install | Command::Uninstall | Command::Status => execute(command),
-        Command::Interactive => match ui::choose_interactive(is_installed()) {
+        Command::Interactive => match ui::choose_interactive() {
             Some(c) => execute(c),
             None => ui::show(cli::HELP),
         },
     }
 }
 
-fn is_installed() -> bool {
-    paths::config_dir(CURRENT_OS, &Env::from_system())
-        .is_some_and(|d| d.join(steam_update_all::state::STATE_FILE).exists())
+/// Steam's debug port. `STEAM_UPDATE_ALL_PORT` overrides it (used by the tests, so they
+/// never reach a real Steam). Either way only 127.0.0.1 is contacted.
+fn devtools() -> Local {
+    let port = std::env::var("STEAM_UPDATE_ALL_PORT")
+        .ok()
+        .and_then(|p| p.parse().ok())
+        .unwrap_or(steam_update_all::devtools::DEFAULT_PORT);
+    Local {
+        port,
+        ..Local::default()
+    }
 }
 
 fn execute(command: Command) -> ExitCode {
-    let devtools = Local::default();
+    let devtools = devtools();
     let mut runner = SystemRunner;
     let is_steam = |p: &Path| paths::looks_like_steam(p);
     let mut ctx = Context {
@@ -58,7 +66,7 @@ fn execute(command: Command) -> ExitCode {
 }
 
 fn run_service() -> ExitCode {
-    let devtools = Local::default();
+    let devtools = devtools();
     let mut injector = Injector::new(payload::expression(), injector::RECHECK);
     injector::run(
         &devtools,
@@ -70,68 +78,7 @@ fn run_service() -> ExitCode {
     ExitCode::SUCCESS
 }
 
-#[cfg(not(windows))]
-mod ui {
-    use std::process::ExitCode;
-    use steam_update_all::cli::Command;
-
-    pub fn show(text: &str) -> ExitCode {
-        println!("{text}");
-        ExitCode::SUCCESS
-    }
-
-    pub fn fail(text: &str) -> ExitCode {
-        eprintln!("{text}");
-        ExitCode::FAILURE
-    }
-
-    /// On Linux, running with no arguments just shows the help.
-    pub fn choose_interactive(_installed: bool) -> Option<Command> {
-        None
-    }
-}
-
-#[cfg(windows)]
-mod ui {
-    use std::process::ExitCode;
-    use steam_update_all::cli::Command;
-    use windows_sys::Win32::UI::WindowsAndMessaging::{
-        IDYES, MB_ICONERROR, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_YESNO, MessageBoxW,
-    };
-
-    const TITLE: &str = "Steam Update All";
-
-    fn wide(s: &str) -> Vec<u16> {
-        s.encode_utf16().chain(std::iter::once(0)).collect()
-    }
-
-    fn message_box(text: &str, flags: u32) -> i32 {
-        let (text, title) = (wide(text), wide(TITLE));
-        // SAFETY: both strings are valid, NUL-terminated UTF-16 that outlive the call.
-        unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), flags) }
-    }
-
-    pub fn show(text: &str) -> ExitCode {
-        message_box(text, MB_OK | MB_ICONINFORMATION);
-        ExitCode::SUCCESS
-    }
-
-    pub fn fail(text: &str) -> ExitCode {
-        message_box(text, MB_OK | MB_ICONERROR);
-        ExitCode::FAILURE
-    }
-
-    /// Double-clicked: offer to install, or to uninstall if already installed.
-    pub fn choose_interactive(installed: bool) -> Option<Command> {
-        let (question, command) = if installed {
-            ("Steam Update All is installed.\n\nUninstall it?", Command::Uninstall)
-        } else {
-            (
-                "Add an \"Update All\" button to Steam's Downloads page?\n\n\
-                 It runs in the background for your Windows user only.",
-                Command::Install,
-            )
-        };
-        (message_box(question, MB_YESNO | MB_ICONQUESTION) == IDYES).then_some(command)
-    }
-}
+// The dialogs (Windows) / terminal output (elsewhere) live in their own files.
+#[cfg_attr(windows, path = "ui_windows.rs")]
+#[cfg_attr(not(windows), path = "ui_unix.rs")]
+mod ui;

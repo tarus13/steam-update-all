@@ -120,7 +120,7 @@ const HKUpdateAll = (() => {
   }
 
   function onClick(state, btn) {
-    const ids = state.pending.slice();
+    const ids = state.pending;
     if (ids.length === 0) return;
     const started = startAll(state.downloads, ids);
     btn.dataset.busy = "1";
@@ -154,6 +154,8 @@ const HKUpdateAll = (() => {
   function install(win, version) {
     const old = win.__hkUpdateAll;
     if (old && old.v === version) return "already";
+    // Stryker disable next-line ConditionalExpression: equivalent mutants; a missing cleanup
+    // would throw inside the try below and be ignored, which is the same outcome.
     if (old && typeof old.cleanup === "function") {
       try {
         old.cleanup();

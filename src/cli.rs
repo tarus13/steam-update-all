@@ -108,7 +108,9 @@ fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 /// Sets everything up. Returns messages for the user.
-pub fn install<D: DevTools, R: Runner>(ctx: &mut Context<D, R>) -> Result<Vec<String>, CommandError> {
+pub fn install<D: DevTools, R: Runner>(
+    ctx: &mut Context<D, R>,
+) -> Result<Vec<String>, CommandError> {
     let root = ctx.steam_root()?;
     let config = ctx.config_dir()?;
     let exe = ctx.installed_exe()?;
@@ -157,6 +159,36 @@ pub fn remove_live_buttons(devtools: &impl DevTools) -> usize {
         .count()
 }
 
+/// Removes Steam's debug flag only if install created it. Returns a message, if any.
+fn undo_flag(saved: Option<&State>) -> io::Result<Option<String>> {
+    let Some(s) = saved else {
+        return Ok(None);
+    };
+    if s.created_flag {
+        debug_flag::remove(&s.steam_root)?;
+        return Ok(Some(
+            "Removed Steam's debug flag; Steam closes its debug port the next time it starts."
+                .to_owned(),
+        ));
+    }
+    Ok(debug_flag::is_present(&s.steam_root).then(|| {
+        "Left Steam's debug flag in place: it was there before (Decky Loader uses it too)."
+            .to_owned()
+    }))
+}
+
+/// Deletes the installed copy of the helper (unless it is the program running right now).
+fn remove_installed_copy(os: Os, current_exe: &Path, exe: &Path) -> io::Result<Option<String>> {
+    if same_file(current_exe, exe) {
+        return Ok((os == Os::Windows).then(|| format!("You can now delete {}.", exe.display())));
+    }
+    match fs::remove_file(exe) {
+        Ok(()) => Ok(None),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
 /// Undoes [`install`]. Returns messages for the user.
 pub fn uninstall<D: DevTools, R: Runner>(
     ctx: &mut Context<D, R>,
@@ -167,29 +199,12 @@ pub fn uninstall<D: DevTools, R: Runner>(
     remove_live_buttons(ctx.devtools);
 
     let mut out = vec!["Steam Update All is uninstalled.".to_owned()];
-    match &saved {
-        Some(s) if s.created_flag => {
-            debug_flag::remove(&s.steam_root)?;
-            out.push("Removed Steam's debug flag; Steam closes its debug port the next time it starts.".to_owned());
-        }
-        Some(s) if debug_flag::is_present(&s.steam_root) => {
-            out.push(
-                "Left Steam's debug flag in place: it was there before (Decky Loader uses it too)."
-                    .to_owned(),
-            );
-        }
-        _ => {}
-    }
-    let exe = saved.map_or_else(|| ctx.installed_exe(), |s| Ok(s.installed_exe))?;
-    if !same_file(&ctx.current_exe, &exe) {
-        match fs::remove_file(&exe) {
-            Ok(()) => {}
-            Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
-        }
-    } else if ctx.os == Os::Windows {
-        out.push(format!("You can now delete {}.", exe.display()));
-    }
+    out.extend(undo_flag(saved.as_ref())?);
+    let exe = match saved {
+        Some(s) => s.installed_exe,
+        None => ctx.installed_exe()?,
+    };
+    out.extend(remove_installed_copy(ctx.os, &ctx.current_exe, &exe)?);
     state::delete(&config)?;
     Ok(out)
 }
@@ -199,25 +214,37 @@ fn yes_no(b: bool) -> &'static str {
 }
 
 /// A short report of the current setup.
-pub fn status<D: DevTools, R: Runner>(ctx: &mut Context<D, R>) -> Result<Vec<String>, CommandError> {
+pub fn status<D: DevTools, R: Runner>(
+    ctx: &mut Context<D, R>,
+) -> Result<Vec<String>, CommandError> {
     let root = paths::find_steam_root(ctx.os, &ctx.env, ctx.is_steam);
     let config = ctx.config_dir()?;
     let saved = state::load(&config)?;
     let reachable = ctx.devtools.list_targets();
-    let windows = reachable.as_ref().map(|t| main_windows(t).len()).unwrap_or(0);
+    let windows = reachable
+        .as_ref()
+        .map(|t| main_windows(t).len())
+        .unwrap_or(0);
     Ok(vec![
         format!(
             "Steam folder:        {}",
-            root.as_ref().map_or("not found".to_owned(), |r| r.display().to_string())
+            root.as_ref()
+                .map_or("not found".to_owned(), |r| r.display().to_string())
         ),
         format!(
             "Steam debug flag:    {}",
             yes_no(root.as_deref().is_some_and(debug_flag::is_present))
         ),
         format!("Installed:           {}", yes_no(saved.is_some())),
-        format!("Starts at login:     {}", yes_no(autostart::is_installed(ctx.os, &ctx.env))),
+        format!(
+            "Starts at login:     {}",
+            yes_no(autostart::is_installed(ctx.os, &ctx.env))
+        ),
         format!("Steam reachable:     {}", yes_no(reachable.is_ok())),
         format!("Steam main windows:  {windows}"),
-        format!("Button version:      {}", payload::version_of(payload::BUTTON_JS)),
+        format!(
+            "Button version:      {}",
+            payload::version_of(payload::BUTTON_JS)
+        ),
     ])
 }

@@ -11,7 +11,11 @@ pub enum Os {
 }
 
 /// The OS this binary was built for.
-pub const CURRENT_OS: Os = if cfg!(windows) { Os::Windows } else { Os::Linux };
+pub const CURRENT_OS: Os = if cfg!(windows) {
+    Os::Windows
+} else {
+    Os::Linux
+};
 
 /// The parts of the environment that decide paths.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -56,15 +60,10 @@ impl Env {
 }
 
 #[cfg(windows)]
-fn registry_steam_path() -> Option<PathBuf> {
-    use winreg::RegKey;
-    use winreg::enums::HKEY_CURRENT_USER;
-    let key = RegKey::predef(HKEY_CURRENT_USER)
-        .open_subkey("Software\\Valve\\Steam")
-        .ok()?;
-    let path: String = key.get_value("SteamPath").ok()?;
-    non_empty(Some(path.into()))
-}
+#[path = "paths_windows.rs"]
+mod windows;
+#[cfg(windows)]
+use windows::registry_steam_path;
 
 #[cfg(not(windows))]
 fn registry_steam_path() -> Option<PathBuf> {

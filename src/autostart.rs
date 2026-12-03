@@ -28,7 +28,10 @@ impl Runner for SystemRunner {
         if status.success() {
             Ok(())
         } else {
-            Err(io::Error::other(format!("{program} {} failed: {status}", args.join(" "))))
+            Err(io::Error::other(format!(
+                "{program} {} failed: {status}",
+                args.join(" ")
+            )))
         }
     }
 }
@@ -127,66 +130,12 @@ pub fn is_installed(os: Os, env: &Env) -> bool {
     }
 }
 
+// Platform pieces live in their own files so each platform's mutation-test run covers
+// exactly the code that is compiled there.
 #[cfg(windows)]
-mod windows {
-    use super::{RUN_VALUE, run_command};
-    use std::io;
-    use std::os::windows::process::CommandExt;
-    use std::path::Path;
-    use std::process::Command;
-    use winreg::RegKey;
-    use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
-
-    const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-    const DETACHED_PROCESS: u32 = 0x0000_0008;
-    const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-    pub fn install(exe: &Path) -> io::Result<()> {
-        let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(RUN_KEY)?;
-        key.set_value(RUN_VALUE, &run_command(exe))?;
-        Command::new(exe)
-            .arg("run")
-            .creation_flags(DETACHED_PROCESS | CREATE_NO_WINDOW)
-            .spawn()
-            .map(|_| ())
-    }
-
-    pub fn uninstall() -> io::Result<()> {
-        let key = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)?;
-        match key.delete_value(RUN_VALUE) {
-            Ok(()) => Ok(()),
-            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(e),
-        }
-    }
-
-    pub fn is_installed() -> bool {
-        RegKey::predef(HKEY_CURRENT_USER)
-            .open_subkey_with_flags(RUN_KEY, KEY_READ)
-            .and_then(|k| k.get_value::<String, _>(RUN_VALUE))
-            .is_ok()
-    }
-}
+#[path = "autostart_windows.rs"]
+mod windows;
 
 #[cfg(not(windows))]
-mod windows {
-    //! Stand-ins so the Linux build compiles; never called on Linux.
-    use std::io;
-    use std::path::Path;
-
-    fn unsupported() -> io::Error {
-        io::Error::new(io::ErrorKind::Unsupported, "Windows autostart on a non-Windows build")
-    }
-
-    pub fn install(_exe: &Path) -> io::Result<()> {
-        Err(unsupported())
-    }
-
-    pub fn uninstall() -> io::Result<()> {
-        Err(unsupported())
-    }
-
-    pub fn is_installed() -> bool {
-        false
-    }
-}
+#[path = "autostart_other.rs"]
+mod windows;

@@ -1,0 +1,458 @@
+//! install / uninstall / status against temporary folders, a fake Steam and a fake systemctl.
+
+mod common;
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use common::{FakeRunner, FakeSteam, window};
+use steam_update_all::cli::{self, Command, Context, UsageError};
+use steam_update_all::debug_flag;
+use steam_update_all::devtools::Error;
+use steam_update_all::paths::{Env, Os};
+use steam_update_all::payload;
+use steam_update_all::state;
+
+#[test]
+fn parses_commands() {
+    let none: [&str; 0] = [];
+    assert_eq!(cli::parse(&none), Ok(Command::Interactive));
+    for (arg, cmd) in [
+        ("run", Command::Run),
+        ("install", Command::Install),
+        ("uninstall", Command::Uninstall),
+        ("status", Command::Status),
+        ("help", Command::Help),
+        ("--help", Command::Help),
+        ("-h", Command::Help),
+        ("version", Command::Version),
+        ("--version", Command::Version),
+        ("-V", Command::Version),
+    ] {
+        assert_eq!(cli::parse(&[arg]), Ok(cmd), "{arg}");
+    }
+    assert_eq!(
+        cli::parse(&["nope"]),
+        Err(UsageError("unknown command: nope".into()))
+    );
+    assert_eq!(
+        cli::parse(&["install", "now"]),
+        Err(UsageError("expected exactly one command".into()))
+    );
+    assert!(cli::HELP.contains("install") && cli::HELP.contains("uninstall"));
+}
+
+/// A fake home with a Steam folder and a "downloaded" copy of the helper.
+struct World {
+    _dir: tempfile::TempDir,
+    home: PathBuf,
+    steam: PathBuf,
+    download: PathBuf,
+}
+
+impl World {
+    fn new() -> World {
+        let dir = tempfile::tempdir().unwrap();
+        let home = dir.path().to_path_buf();
+        let steam = home.join(".local/share/Steam");
+        fs::create_dir_all(steam.join("steamapps")).unwrap();
+        let download = home.join("Downloads/steam-update-all");
+        fs::create_dir_all(download.parent().unwrap()).unwrap();
+        fs::write(&download, b"binary").unwrap();
+        World {
+            _dir: dir,
+            home,
+            steam,
+            download,
+        }
+    }
+
+    fn env(&self) -> Env {
+        Env {
+            home: Some(self.home.clone()),
+            ..Default::default()
+        }
+    }
+
+    fn config(&self) -> PathBuf {
+        self.home.join(".config/steam-update-all")
+    }
+
+    fn installed(&self) -> PathBuf {
+        self.home
+            .join(".local/share/steam-update-all/steam-update-all")
+    }
+}
+
+fn is_steam(p: &Path) -> bool {
+    p.join("steamapps").is_dir()
+}
+
+fn ctx<'a>(
+    w: &World,
+    steam: &'a FakeSteam,
+    runner: &'a mut FakeRunner,
+    exe: &Path,
+) -> Context<'a, FakeSteam, FakeRunner> {
+    Context {
+        os: Os::Linux,
+        env: w.env(),
+        devtools: steam,
+        runner,
+        current_exe: exe.to_path_buf(),
+        is_steam: &is_steam,
+    }
+}
+
+#[test]
+fn install_sets_everything_up() {
+    let w = World::new();
+    let steam = FakeSteam::down();
+    let mut runner = FakeRunner::default();
+    let out = cli::install(&mut ctx(&w, &steam, &mut runner, &w.download)).unwrap();
+
+    assert_eq!(fs::read(w.installed()).unwrap(), b"binary");
+    assert!(debug_flag::is_present(&w.steam));
+    let saved = state::load(&w.config()).unwrap().unwrap();
+    assert_eq!(saved.steam_root, w.steam);
+    assert!(saved.created_flag);
+    assert_eq!(saved.installed_exe, w.installed());
+    assert_eq!(
+        runner.calls[0],
+        "systemctl --user stop steam-update-all.service"
+    );
+    assert!(
+        runner
+            .calls
+            .iter()
+            .any(|c| c.ends_with("restart steam-update-all.service"))
+    );
+    assert_eq!(out[0], "Steam Update All is installed and running.");
+    assert!(out[1].starts_with("Restart Steam once"));
+    assert!(out[2].contains("above \"Up Next\""));
+    assert_eq!(out.len(), 3);
+}
+
+#[test]
+fn install_keeps_someone_elses_flag_and_says_no_restart_needed() {
+    let w = World::new();
+    debug_flag::ensure(&w.steam).unwrap(); // e.g. Decky Loader's
+    let steam = FakeSteam::down();
+    let mut runner = FakeRunner::default();
+    let out = cli::install(&mut ctx(&w, &steam, &mut runner, &w.download)).unwrap();
+    assert!(!state::load(&w.config()).unwrap().unwrap().created_flag);
+    assert_eq!(out.len(), 2);
+    assert!(!out.iter().any(|l| l.contains("Restart Steam")));
+}
+
+#[test]
+fn reinstall_remembers_that_we_created_the_flag() {
+    let w = World::new();
+    let steam = FakeSteam::down();
+    cli::install(&mut ctx(
+        &w,
+        &steam,
+        &mut FakeRunner::default(),
+        &w.download,
+    ))
+    .unwrap();
+    cli::install(&mut ctx(
+        &w,
+        &steam,
+        &mut FakeRunner::default(),
+        &w.download,
+    ))
+    .unwrap();
+    assert!(state::load(&w.config()).unwrap().unwrap().created_flag);
+
+    // ...but not if the saved state was for a different Steam folder.
+    let mut s = state::load(&w.config()).unwrap().unwrap();
+    s.steam_root = "/elsewhere".into();
+    state::save(&w.config(), &s).unwrap();
+    cli::install(&mut ctx(
+        &w,
+        &steam,
+        &mut FakeRunner::default(),
+        &w.download,
+    ))
+    .unwrap();
+    assert!(!state::load(&w.config()).unwrap().unwrap().created_flag);
+}
+
+#[test]
+fn install_from_the_installed_copy_does_not_copy_onto_itself() {
+    let w = World::new();
+    let steam = FakeSteam::down();
+    cli::install(&mut ctx(
+        &w,
+        &steam,
+        &mut FakeRunner::default(),
+        &w.download,
+    ))
+    .unwrap();
+    fs::write(w.installed(), b"installed").unwrap();
+    let installed = w.installed();
+    cli::install(&mut ctx(&w, &steam, &mut FakeRunner::default(), &installed)).unwrap();
+    assert_eq!(fs::read(w.installed()).unwrap(), b"installed");
+}
+
+#[test]
+fn install_explains_what_is_missing() {
+    let w = World::new();
+    let steam = FakeSteam::down();
+    fs::remove_dir_all(w.steam.join("steamapps")).unwrap();
+    let e = cli::install(&mut ctx(
+        &w,
+        &steam,
+        &mut FakeRunner::default(),
+        &w.download,
+    ))
+    .unwrap_err();
+    assert_eq!(e.0, "Couldn't find Steam. Is it installed for this user?");
+    assert_eq!(e.to_string(), e.0);
+
+    let mut r = FakeRunner::default();
+
+    let mut c = ctx(&w, &steam, &mut r, &w.download);
+    c.is_steam = &|_| true;
+    c.env = Env::default();
+    c.env.xdg_data_home = Some(w.home.join("data"));
+    let e = cli::install(&mut c).unwrap_err();
+    assert_eq!(e.0, "Couldn't find your settings folder.");
+
+    let mut r = FakeRunner::default();
+
+    let mut c = ctx(&w, &steam, &mut r, &w.download);
+    c.is_steam = &|_| true;
+    c.env = Env::default();
+    c.env.xdg_config_home = Some(w.home.join("cfg"));
+    c.env.steam_registry_path = None;
+    c.os = Os::Windows;
+    c.env.appdata = Some(w.home.join("appdata"));
+    let e = cli::install(&mut c).unwrap_err();
+    assert_eq!(e.0, "Couldn't find a folder to install into.");
+}
+
+#[test]
+fn install_reports_io_and_service_failures() {
+    let w = World::new();
+    let steam = FakeSteam::down();
+    let missing = w.home.join("gone");
+    let e = cli::install(&mut ctx(&w, &steam, &mut FakeRunner::default(), &missing)).unwrap_err();
+    assert!(!e.0.is_empty());
+
+    let mut runner = FakeRunner {
+        fail_on: vec!["enable".into()],
+        ..Default::default()
+    };
+    assert!(cli::install(&mut ctx(&w, &steam, &mut runner, &w.download)).is_err());
+
+    fs::write(state::state_path(&w.config()), "{broken").unwrap();
+    assert!(
+        cli::install(&mut ctx(
+            &w,
+            &steam,
+            &mut FakeRunner::default(),
+            &w.download
+        ))
+        .is_err()
+    );
+}
+
+#[test]
+fn uninstall_undoes_exactly_what_install_did() {
+    let w = World::new();
+    let steam = FakeSteam::with_targets(vec![window("A", "Steam")]);
+    steam.answer(Ok("removed"));
+    cli::install(&mut ctx(
+        &w,
+        &FakeSteam::down(),
+        &mut FakeRunner::default(),
+        &w.download,
+    ))
+    .unwrap();
+    let mut runner = FakeRunner::default();
+    let out = cli::uninstall(&mut ctx(&w, &steam, &mut runner, &w.download)).unwrap();
+
+    assert!(!debug_flag::is_present(&w.steam));
+    assert!(!w.installed().exists());
+    assert!(w.download.exists());
+    assert_eq!(state::load(&w.config()).unwrap(), None);
+    assert!(runner.calls.iter().any(|c| c.contains("disable")));
+    assert_eq!(steam.evaluated.borrow()[0].1, payload::REMOVE_EXPRESSION);
+    assert_eq!(out[0], "Steam Update All is uninstalled.");
+    assert!(out[1].starts_with("Removed Steam's debug flag"));
+    assert_eq!(out.len(), 2);
+}
+
+#[test]
+fn uninstall_leaves_a_flag_it_did_not_create() {
+    let w = World::new();
+    debug_flag::ensure(&w.steam).unwrap();
+    let down = FakeSteam::down();
+    cli::install(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).unwrap();
+    let out = cli::uninstall(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).unwrap();
+    assert!(debug_flag::is_present(&w.steam));
+    assert!(out[1].starts_with("Left Steam's debug flag in place"));
+
+    // Nothing to say when the flag is gone anyway.
+    cli::install(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).unwrap();
+    debug_flag::remove(&w.steam).unwrap();
+    let out = cli::uninstall(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).unwrap();
+    assert_eq!(out.len(), 1);
+}
+
+#[test]
+fn uninstall_without_install_is_harmless() {
+    let w = World::new();
+    debug_flag::ensure(&w.steam).unwrap();
+    let down = FakeSteam::down();
+    let out = cli::uninstall(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).unwrap();
+    assert_eq!(out, ["Steam Update All is uninstalled."]);
+    assert!(
+        debug_flag::is_present(&w.steam),
+        "never remove a flag we didn't create"
+    );
+}
+
+#[test]
+fn uninstall_from_the_installed_copy() {
+    let w = World::new();
+    let down = FakeSteam::down();
+    cli::install(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).unwrap();
+    let installed = w.installed();
+    let out = cli::uninstall(&mut ctx(&w, &down, &mut FakeRunner::default(), &installed)).unwrap();
+    assert!(
+        installed.exists(),
+        "a running program can't delete itself on Windows"
+    );
+    assert!(
+        !out.iter().any(|l| l.starts_with("You can now delete")),
+        "Linux needs no hint"
+    );
+
+    cli::install(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).unwrap();
+    let mut r = FakeRunner::default();
+    let mut c = ctx(&w, &down, &mut r, &installed);
+    c.os = Os::Windows;
+    // Windows autostart isn't available in a Linux test run; skip straight to the message logic.
+    if cfg!(windows) {
+        // Touches the real Run key: only on throwaway CI machines.
+        if std::env::var_os("STEAM_UPDATE_ALL_CI").is_some() {
+            let out = cli::uninstall(&mut c).unwrap();
+            assert!(out.last().unwrap().starts_with("You can now delete"));
+        }
+    } else {
+        assert!(cli::uninstall(&mut c).is_err());
+    }
+}
+
+#[test]
+fn uninstall_reports_failures() {
+    let w = World::new();
+    let down = FakeSteam::down();
+    let mut runner = FakeRunner {
+        fail_on: vec!["daemon-reload".into()],
+        ..Default::default()
+    };
+    assert!(cli::uninstall(&mut ctx(&w, &down, &mut runner, &w.download)).is_err());
+
+    cli::install(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).unwrap();
+    fs::remove_file(w.installed()).unwrap();
+    fs::create_dir(w.installed()).unwrap();
+    assert!(cli::uninstall(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).is_err());
+
+    let w = World::new();
+    cli::install(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).unwrap();
+    debug_flag::remove(&w.steam).unwrap();
+    fs::create_dir(debug_flag::flag_path(&w.steam)).unwrap();
+    assert!(cli::uninstall(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).is_err());
+
+    let mut r = FakeRunner::default();
+
+    let mut c = ctx(&w, &down, &mut r, &w.download);
+    c.env = Env::default();
+    assert!(cli::uninstall(&mut c).is_err());
+
+    let w = World::new();
+    let mut r = FakeRunner::default();
+    let mut c = ctx(&w, &down, &mut r, &w.download);
+    c.env.xdg_data_home = None;
+    c.env.home = None;
+    c.env.xdg_config_home = Some(w.home.join("cfg"));
+    assert_eq!(
+        cli::uninstall(&mut c).unwrap_err().0,
+        "Couldn't find a folder to install into."
+    );
+}
+
+#[test]
+fn removing_live_buttons_counts_windows_that_had_one() {
+    let steam = FakeSteam::with_targets(vec![
+        window("A", "Steam"),
+        window("B", "Steam"),
+        window("C", "Steam"),
+        window("D", "Other"),
+    ]);
+    steam.answer(Ok("removed"));
+    steam.answer(Ok("absent"));
+    steam.answer(Err(Error::Unreachable("x".into())));
+    assert_eq!(cli::remove_live_buttons(&steam), 1);
+    assert_eq!(steam.eval_count(), 3);
+    assert_eq!(cli::remove_live_buttons(&FakeSteam::down()), 0);
+}
+
+#[test]
+fn status_reports_the_setup() {
+    let w = World::new();
+    let steam = FakeSteam::with_targets(vec![window("A", "Steam"), window("B", "Other")]);
+    let lines = cli::status(&mut ctx(
+        &w,
+        &steam,
+        &mut FakeRunner::default(),
+        &w.download,
+    ))
+    .unwrap();
+    assert_eq!(
+        lines[0],
+        format!("Steam folder:        {}", w.steam.display())
+    );
+    assert_eq!(lines[1], "Steam debug flag:    no");
+    assert_eq!(lines[2], "Installed:           no");
+    assert_eq!(lines[3], "Starts at login:     no");
+    assert_eq!(lines[4], "Steam reachable:     yes");
+    assert_eq!(lines[5], "Steam main windows:  1");
+    assert_eq!(
+        lines[6],
+        format!(
+            "Button version:      {}",
+            payload::version_of(payload::BUTTON_JS)
+        )
+    );
+
+    cli::install(&mut ctx(
+        &w,
+        &FakeSteam::down(),
+        &mut FakeRunner::default(),
+        &w.download,
+    ))
+    .unwrap();
+    let down = FakeSteam::down();
+    let lines = cli::status(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).unwrap();
+    assert_eq!(lines[1], "Steam debug flag:    yes");
+    assert_eq!(lines[2], "Installed:           yes");
+    assert_eq!(lines[3], "Starts at login:     yes");
+    assert_eq!(lines[4], "Steam reachable:     no");
+    assert_eq!(lines[5], "Steam main windows:  0");
+
+    fs::remove_dir_all(w.steam.join("steamapps")).unwrap();
+    let lines = cli::status(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).unwrap();
+    assert_eq!(lines[0], "Steam folder:        not found");
+    assert_eq!(lines[1], "Steam debug flag:    no");
+
+    let mut r = FakeRunner::default();
+
+    let mut c = ctx(&w, &down, &mut r, &w.download);
+    c.env = Env::default();
+    assert!(cli::status(&mut c).is_err());
+}

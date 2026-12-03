@@ -6,3 +6,4 @@ node_modules/
 mutants.out*/
 .stryker-tmp/
 __pycache__/
+*.profraw

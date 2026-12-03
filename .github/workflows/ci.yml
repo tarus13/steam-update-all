@@ -1,0 +1,114 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  # These runners are throwaway machines: the Windows tests that touch the per-user
+  # registry are allowed here and nowhere else.
+  STEAM_UPDATE_ALL_CI: "1"
+
+jobs:
+  button:
+    name: Button (unit, coverage, CRAP, mutation)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Unit tests with coverage
+        run: npm run coverage
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install lizard
+      - name: CRAP gate (button)
+        run: python tools/crap.py --lcov reports/js-coverage/lcov.info button
+      - name: Mutation tests (Stryker, fails under 85%)
+        run: npm run mutation
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: button-reports
+          path: reports/
+
+  helper:
+    name: Helper on ${{ matrix.os }} (lint, tests, coverage, CRAP)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt, llvm-tools-preview
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov
+      - name: Format
+        run: cargo fmt --check
+      - name: Lint
+        run: cargo clippy --all-targets -- -D warnings
+      - name: Tests with coverage
+        run: cargo llvm-cov --lcov --output-path reports/rust.lcov
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install lizard
+      - name: CRAP gate (helper)
+        run: python tools/crap.py --lcov reports/rust.lcov src
+      - name: Release build
+        run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: steam-update-all-${{ runner.os }}
+          path: |
+            target/release/steam-update-all
+            target/release/steam-update-all.exe
+          if-no-files-found: error
+
+  mutants-linux:
+    name: Helper mutation tests (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants
+      - name: cargo mutants (fails on any missed mutant)
+        run: cargo mutants -j 2 -o reports
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants-linux
+          path: reports/mutants.out
+
+  mutants-windows:
+    name: Helper mutation tests (Windows-only code)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants
+      - name: cargo mutants on the Windows-only files (dialogs excluded, checked by hand)
+        run: cargo mutants --no-config -j 2 -o reports --file src/autostart_windows.rs --file src/paths_windows.rs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: mutants-windows
+          path: reports/mutants.out

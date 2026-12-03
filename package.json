@@ -1,0 +1,18 @@
+{
+  "name": "steam-update-all-button",
+  "private": true,
+  "description": "Tests for the Steam Update All button script",
+  "license": "MIT",
+  "scripts": {
+    "test": "vitest run",
+    "coverage": "vitest run --coverage",
+    "mutation": "stryker run"
+  },
+  "devDependencies": {
+    "@stryker-mutator/core": "^10.1.1",
+    "@stryker-mutator/vitest-runner": "^10.1.1",
+    "@vitest/coverage-v8": "^5.1.2",
+    "jsdom": "^31.0.1",
+    "vitest": "^5.1.2"
+  }
+}

@@ -1,0 +1,9 @@
+# cargo-mutants settings for the Linux run (CI runs the Windows-only files on Windows).
+# Not mutated here, with the reason:
+#  - *_windows.rs: not compiled on Linux; mutated by the Windows CI job instead.
+#  - ui_windows.rs: Windows dialog boxes; can't be driven by automated tests, checked by hand.
+#  - run_service: the endless service loop; its parts (injector::run, Injector::tick) are
+#    mutation-tested directly.
+exclude_globs = ["src/*_windows.rs"]
+exclude_re = ["run_service"]
+timeout_multiplier = 3.0

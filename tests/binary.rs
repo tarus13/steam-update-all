@@ -1,0 +1,201 @@
+//! Runs the real program. It gets a temporary home folder and a closed debug port, so it
+//! can't reach a real Steam or change anything outside the temporary folder.
+//!
+//! On Windows, Steam's location comes from the registry, so on a developer's own PC the
+//! program could find a real Steam. The Windows runs therefore only happen on throwaway CI
+//! machines (`STEAM_UPDATE_ALL_CI=1`).
+
+use std::net::TcpListener;
+use std::process::{Command, Output};
+
+/// A clean environment, keeping only what coverage measurement needs.
+fn command() -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_steam-update-all"));
+    c.env_clear();
+    c.env("STEAM_UPDATE_ALL_NO_DIALOGS", "1");
+    for key in [
+        "LLVM_PROFILE_FILE",
+        "CARGO_LLVM_COV_TARGET_DIR",
+        "SystemRoot",
+    ] {
+        if let Some(v) = std::env::var_os(key) {
+            c.env(key, v);
+        }
+    }
+    c
+}
+
+fn closed_port() -> u16 {
+    TcpListener::bind("127.0.0.1:0")
+        .unwrap()
+        .local_addr()
+        .unwrap()
+        .port()
+}
+
+fn run(args: &[&str]) -> (Output, tempfile::TempDir) {
+    let home = tempfile::tempdir().unwrap();
+    let out = command()
+        .args(args)
+        .env("HOME", home.path())
+        .env("APPDATA", home.path().join("Roaming"))
+        .env("LOCALAPPDATA", home.path().join("Local"))
+        .env("STEAM_UPDATE_ALL_PORT", closed_port().to_string())
+        .output()
+        .unwrap();
+    (out, home)
+}
+
+/// Whether it is safe to run the program on this machine (always on Linux/macOS).
+fn safe_machine() -> bool {
+    !cfg!(windows) || std::env::var_os("STEAM_UPDATE_ALL_CI").is_some()
+}
+
+fn stdout(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stdout).into_owned()
+}
+
+fn stderr(o: &Output) -> String {
+    String::from_utf8_lossy(&o.stderr).into_owned()
+}
+
+#[test]
+fn help_and_no_arguments_show_usage() {
+    if !safe_machine() {
+        return;
+    }
+    for args in [&["help"][..], &[]] {
+        let (o, _h) = run(args);
+        assert!(o.status.success());
+        assert!(stdout(&o).contains("Usage: steam-update-all <command>"));
+    }
+}
+
+#[test]
+fn version_prints_the_package_version() {
+    if !safe_machine() {
+        return;
+    }
+    let (o, _h) = run(&["--version"]);
+    assert!(o.status.success());
+    assert_eq!(stdout(&o).trim(), env!("CARGO_PKG_VERSION"));
+}
+
+#[test]
+fn bad_command_fails_with_usage() {
+    if !safe_machine() {
+        return;
+    }
+    let (o, _h) = run(&["explode"]);
+    assert!(!o.status.success());
+    assert!(stderr(&o).starts_with("unknown command: explode"));
+    assert!(stderr(&o).contains("Usage:"));
+}
+
+#[test]
+fn status_in_an_empty_home() {
+    if !safe_machine() {
+        return;
+    }
+    let (o, _h) = run(&["status"]);
+    assert!(o.status.success());
+    let text = stdout(&o);
+    assert!(text.contains("Steam folder:        not found"));
+    assert!(text.contains("Installed:           no"));
+    assert!(text.contains("Steam reachable:     no"));
+}
+
+#[test]
+fn install_without_steam_fails_cleanly_and_changes_nothing() {
+    if !safe_machine() {
+        return;
+    }
+    let (o, home) = run(&["install"]);
+    assert!(!o.status.success());
+    assert_eq!(
+        stderr(&o).trim(),
+        "Couldn't find Steam. Is it installed for this user?"
+    );
+    assert_eq!(std::fs::read_dir(home.path()).unwrap().count(), 0);
+}
+
+#[test]
+fn status_without_a_home_folder_fails() {
+    if !safe_machine() {
+        return;
+    }
+    let out = command()
+        .arg("status")
+        .env("STEAM_UPDATE_ALL_PORT", closed_port().to_string())
+        .output()
+        .unwrap();
+    assert!(!out.status.success());
+    assert_eq!(stderr(&out).trim(), "Couldn't find your settings folder.");
+}
+
+/// Full install and uninstall through the real program, with a fake `systemctl` first on
+/// PATH (PATH holds nothing else), so no real service is ever touched.
+#[cfg(unix)]
+#[test]
+fn install_then_uninstall_end_to_end_with_a_fake_systemctl() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = tempfile::tempdir().unwrap();
+    let steam = home.path().join(".local/share/Steam");
+    std::fs::create_dir_all(steam.join("steamapps")).unwrap();
+    let bin = home.path().join("fakebin");
+    std::fs::create_dir(&bin).unwrap();
+    let log = home.path().join("systemctl.log");
+    let fake = bin.join("systemctl");
+    std::fs::write(&fake, "#!/bin/sh\necho \"$@\" >> \"$FAKE_LOG\"\n").unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let program = |arg: &str| {
+        command()
+            .arg(arg)
+            .env("HOME", home.path())
+            .env("PATH", &bin)
+            .env("FAKE_LOG", &log)
+            .env("STEAM_UPDATE_ALL_PORT", closed_port().to_string())
+            .output()
+            .unwrap()
+    };
+
+    let o = program("install");
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stdout(&o).starts_with("Steam Update All is installed and running."));
+    assert!(steam.join(".cef-enable-remote-debugging").exists());
+    let installed = home
+        .path()
+        .join(".local/share/steam-update-all/steam-update-all");
+    assert!(installed.exists());
+    let unit = home
+        .path()
+        .join(".config/systemd/user/steam-update-all.service");
+    assert!(
+        std::fs::read_to_string(&unit)
+            .unwrap()
+            .contains(&format!("ExecStart=\"{}\" run", installed.display()))
+    );
+
+    let o = program("uninstall");
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stdout(&o).starts_with("Steam Update All is uninstalled."));
+    assert!(!steam.join(".cef-enable-remote-debugging").exists());
+    assert!(!installed.exists());
+    assert!(!unit.exists());
+
+    let calls = std::fs::read_to_string(&log).unwrap();
+    assert_eq!(
+        calls.lines().collect::<Vec<_>>(),
+        [
+            "--user stop steam-update-all.service",
+            "--user daemon-reload",
+            "--user enable steam-update-all.service",
+            "--user restart steam-update-all.service",
+            "--user stop steam-update-all.service",
+            "--user disable steam-update-all.service",
+            "--user daemon-reload",
+        ]
+    );
+}
