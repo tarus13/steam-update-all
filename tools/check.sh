@@ -11,17 +11,24 @@ PY=python3
 
 mkdir -p reports
 
+# Run tests in a private, empty network (loopback only): a real Steam's debug port on this
+# computer simply doesn't exist in there, even for deliberately broken (mutated) code.
+isolated() {
+    CARGO_NET_OFFLINE=true unshare --user --map-root-user --net sh -c 'ip link set lo up && exec "$@"' sh "$@"
+}
+cargo fetch -q   # dependencies must be downloaded before going offline
+
 echo "== Rust: format, lint"
 cargo fmt --check
 cargo clippy --all-targets -- -D warnings
 echo "== Rust: tests + coverage"
-cargo llvm-cov --lcov --output-path reports/rust.lcov
+isolated cargo llvm-cov --lcov --output-path reports/rust.lcov
 echo "== Button: tests + coverage"
-npm run --silent coverage
+isolated npm run --silent coverage
 echo "== CRAP gate (threshold 30)"
 "$PY" tools/crap.py --lcov reports/rust.lcov --lcov reports/js-coverage/lcov.info src button
 echo "== Mutation: button (Stryker)"
-npm run --silent mutation
+isolated npm run --silent mutation
 echo "== Mutation: helper (cargo-mutants)"
-cargo mutants -j 4 -o reports
+isolated cargo mutants -j 4 -o reports
 echo "All checks passed."

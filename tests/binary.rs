@@ -8,8 +8,22 @@
 use std::net::TcpListener;
 use std::process::{Command, Output};
 
+/// Refuses to start the program while a real Steam debug port is reachable. The program is
+/// always pointed at another port, but mutation testing deliberately breaks code (for
+/// example the port override); this makes sure even a broken copy can't reach a real Steam.
+/// `tools/check.sh` runs the tests in an isolated network where port 8080 doesn't exist.
+fn assert_no_real_steam() {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], 8080));
+    assert!(
+        std::net::TcpStream::connect_timeout(&addr, std::time::Duration::from_millis(200)).is_err(),
+        "a real Steam debug port is open on 127.0.0.1:8080; run the tests with tools/check.sh \
+         (isolated network) or close Steam first"
+    );
+}
+
 /// A clean environment, keeping only what coverage measurement needs.
 fn command() -> Command {
+    assert_no_real_steam();
     let mut c = Command::new(env!("CARGO_BIN_EXE_steam-update-all"));
     c.env_clear();
     c.env("STEAM_UPDATE_ALL_NO_DIALOGS", "1");
@@ -198,4 +212,54 @@ fn install_then_uninstall_end_to_end_with_a_fake_systemctl() {
             "--user daemon-reload",
         ]
     );
+}
+
+/// `status` against a fake Steam debug port (one main window): proves the program talks to
+/// the port it was given, and to nothing else.
+#[test]
+fn status_uses_the_given_debug_port() {
+    if !safe_machine() {
+        return;
+    }
+    use std::io::{BufRead, BufReader, Write};
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    listener.set_nonblocking(true).unwrap();
+    let server = std::thread::spawn(move || {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let mut stream = loop {
+            match listener.accept() {
+                Ok((s, _)) => break s,
+                Err(_) if std::time::Instant::now() < deadline => {
+                    std::thread::sleep(std::time::Duration::from_millis(20));
+                }
+                Err(e) => panic!("the program never connected to the given port: {e}"),
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
+        let mut reader = BufReader::new(stream.try_clone().unwrap());
+        let mut line = String::new();
+        while reader.read_line(&mut line).unwrap() > 2 {
+            line.clear();
+        }
+        let body = r#"[{"id":"A","title":"Steam","type":"page","webSocketDebuggerUrl":"ws://127.0.0.1:1/devtools/page/A"}]"#;
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+            body.len()
+        )
+        .unwrap();
+    });
+    let home = tempfile::tempdir().unwrap();
+    let o = command()
+        .arg("status")
+        .env("HOME", home.path())
+        .env("APPDATA", home.path().join("Roaming"))
+        .env("STEAM_UPDATE_ALL_PORT", port.to_string())
+        .output()
+        .unwrap();
+    server.join().unwrap();
+    assert!(o.status.success(), "{}", stderr(&o));
+    assert!(stdout(&o).contains("Steam reachable:     yes"));
+    assert!(stdout(&o).contains("Steam main windows:  1"));
 }

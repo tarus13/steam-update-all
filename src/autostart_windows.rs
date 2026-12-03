@@ -9,10 +9,9 @@ use winreg::RegKey;
 use winreg::enums::{HKEY_CURRENT_USER, KEY_READ, KEY_SET_VALUE};
 
 const RUN_KEY: &str = "Software\\Microsoft\\Windows\\CurrentVersion\\Run";
-const DETACHED_PROCESS: u32 = 0x0000_0008;
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-/// Start the helper fully in the background: no console, not tied to the installer.
-const SPAWN_FLAGS: u32 = DETACHED_PROCESS | CREATE_NO_WINDOW;
+/// Start the helper fully in the background, not tied to the installer and without a
+/// console: DETACHED_PROCESS (0x0000_0008) | CREATE_NO_WINDOW (0x0800_0000).
+const SPAWN_FLAGS: u32 = 0x0800_0008;
 
 pub fn install(exe: &Path) -> io::Result<()> {
     let (key, _) = RegKey::predef(HKEY_CURRENT_USER).create_subkey(RUN_KEY)?;
@@ -25,12 +24,12 @@ pub fn install(exe: &Path) -> io::Result<()> {
 }
 
 pub fn uninstall() -> io::Result<()> {
-    let key = RegKey::predef(HKEY_CURRENT_USER).open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)?;
-    match key.delete_value(RUN_VALUE) {
-        Ok(()) => Ok(()),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-        Err(e) => Err(e),
+    if !is_installed() {
+        return Ok(());
     }
+    RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey_with_flags(RUN_KEY, KEY_SET_VALUE)?
+        .delete_value(RUN_VALUE)
 }
 
 pub fn is_installed() -> bool {

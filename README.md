@@ -93,6 +93,11 @@ The tests never touch a real Steam. The helper's own tests use a fake debug-port
 temporary folders and a fake `systemctl`. Tests that would write the Windows registry run
 only on CI machines.
 
+Locally, `tools/check.sh` runs the tests in a private, empty network where a real Steam's
+debug port doesn't exist. Mutation testing deliberately breaks code, and a broken copy might
+ignore the test port, so this matters. As a second guard, the tests that start the real
+program refuse to run if they can see a Steam debug port at all.
+
 Not covered by automated tests:
 - The Windows Yes/No dialog boxes. They're checked by hand.
 - The endless service loop. Its parts are tested individually.
