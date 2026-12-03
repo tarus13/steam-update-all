@@ -72,10 +72,20 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      # Only the two release builds: the checks also upload a (differently built) program
+      # with the same file name, which must never end up in the release.
       - uses: actions/download-artifact@v4
         with:
+          pattern: release-*
           path: dist
           merge-multiple: true
+      - name: The exact files being published still run
+        working-directory: dist
+        run: |
+          ls -l
+          test "$(ls | sort | tr '\n' ' ')" = "steam-update-all steam-update-all.exe "
+          chmod +x steam-update-all
+          test "$(./steam-update-all --version)" = "$(grep -m1 '^version' ../Cargo.toml | cut -d'"' -f2)"
       - name: Checksums
         working-directory: dist
         run: sha256sum steam-update-all steam-update-all.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
