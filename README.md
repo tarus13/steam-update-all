@@ -13,7 +13,7 @@ Download from [Releases](../../releases/latest), then:
 - **Linux:** `chmod +x steam-update-all && ./steam-update-all install`
   (`uninstall` and `status` also work).
 
-Restart Steam once after the first install.
+After the first install, fully quit Steam (**Steam menu > Exit**, not just closing the window) and open it again.
 
 **Norton** may remove the Windows program as `IDP.Generic`. This is a false positive: Norton
 reacts to the program talking to Steam's built-in browser. On VirusTotal, 68 of 69 engines
