@@ -26,19 +26,34 @@ $Results  = Join-Path $Here "results-$Phase.txt"
 $script:Fails = 0
 $Lines = New-Object System.Collections.Generic.List[string]
 
-function Log([string]$Text) { $Lines.Add($Text); Write-Host $Text }
+function Log([string]$Text) {
+    $Lines.Add($Text); Write-Host $Text
+    try { Add-Content -Encoding UTF8 -Path $Results -Value $Text } catch { Write-Host "(could not write ${Results}: $_)" }
+}
 function Check([string]$Name, [bool]$Ok, [string]$Detail = "") {
     if ($Ok) { Log "PASS  $Name" } else { $script:Fails++; Log "FAIL  $Name  $Detail" }
 }
-function Save { $Lines | Set-Content -Encoding UTF8 $Results }
+function Save { }  # every line is already written as it happens
 
-# Runs the program without dialogs; returns exit code and output.
+# Runs the program without dialogs; returns exit code and output. Waits for that one
+# process only (Start-Process -Wait would also wait for the background helper it starts).
 function Sua([string[]]$ArgList) {
-    $out = Join-Path $Work "out.txt"; $err = Join-Path $Work "err.txt"
+    $out = Join-Path $Work "out-$([guid]::NewGuid()).txt"; $err = Join-Path $Work "err-$([guid]::NewGuid()).txt"
     $env:STEAM_UPDATE_ALL_NO_DIALOGS = "1"
-    $p = Start-Process -FilePath $Exe -ArgumentList $ArgList -Wait -NoNewWindow -PassThru `
-        -RedirectStandardOutput $out -RedirectStandardError $err
+    $opts = @{
+        FilePath = $Exe; NoNewWindow = $true; PassThru = $true
+        RedirectStandardOutput = $out; RedirectStandardError = $err
+    }
+    # Start-Process rejects an empty -ArgumentList, so only pass it when there are arguments.
+    if ($ArgList.Count -gt 0) { $opts.ArgumentList = $ArgList }
+    $p = Start-Process @opts
+    $done = $p.WaitForExit(60000)
     Remove-Item Env:\STEAM_UPDATE_ALL_NO_DIALOGS
+    if (-not $done) {
+        $p.Kill()
+        return [pscustomobject]@{ Code = -1; Out = ""; Err = "timed out after 60 s: $($ArgList -join ' ')" }
+    }
+    Start-Sleep -Milliseconds 300
     [pscustomobject]@{
         Code = $p.ExitCode
         Out  = (Get-Content -Raw $out -ErrorAction SilentlyContinue) + ""
@@ -46,10 +61,32 @@ function Sua([string[]]$ArgList) {
     }
 }
 
+# Removes everything this test (or a stuck earlier run) may have left behind.
+function Cleanup {
+    Get-Process -Name steam-update-all -ErrorAction SilentlyContinue | Stop-Process -Force
+    Start-Sleep -Milliseconds 500
+    Remove-ItemProperty -Path $RunKey -Name SteamUpdateAll -ErrorAction SilentlyContinue
+    Remove-Item -Recurse -Force $Fake -ErrorAction SilentlyContinue
+    if (Test-Path $Marker) { Remove-Item -Recurse -Force "HKCU:\Software\Valve" -ErrorAction SilentlyContinue }
+    elseif ((Get-ItemProperty -Path $SteamKey -Name SteamPath -ErrorAction SilentlyContinue).SteamPath -eq $Fake) {
+        Remove-ItemProperty -Path $SteamKey -Name SteamPath -ErrorAction SilentlyContinue
+    }
+    foreach ($d in @((Split-Path $StateFile), (Split-Path $Installed), $Work)) {
+        Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue
+    }
+}
+
 function RunValue { (Get-ItemProperty -Path $RunKey -Name SteamUpdateAll -ErrorAction SilentlyContinue).SteamUpdateAll }
 function Helpers { @(Get-Process -Name steam-update-all -ErrorAction SilentlyContinue) }
 
+Remove-Item -Force $Results -ErrorAction SilentlyContinue
 Log "Steam Update All VM check, phase '$Phase', $(Get-Date -Format s)"
+Log "Script folder: $Here"
+trap {
+    Log "ERROR at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message)"
+    Log "  $($_.InvocationInfo.Line.Trim())"
+    exit 99
+}
 Log "Windows $([Environment]::OSVersion.Version), user profile $env:USERPROFILE"
 
 # ---- safety: never run where a real Steam is installed --------------------------------
@@ -62,6 +99,7 @@ if ($realSteam) {
 }
 
 if ($Phase -eq "auto") {
+    Cleanup   # leftovers from an earlier, interrupted run
     New-Item -ItemType Directory -Force -Path $Work | Out-Null
     Copy-Item -Force (Join-Path $Here "steam-update-all.exe") $Exe
     Log "SHA256 $((Get-FileHash $Exe).Hash)"
@@ -136,14 +174,7 @@ if ($Phase -eq "finish") {
     Check "settings folder gone or empty" (-not (Test-Path (Split-Path $StateFile)) -or -not (Get-ChildItem (Split-Path $StateFile)))
 
     # Clean up everything this test created.
-    Get-Process -Name steam-update-all -ErrorAction SilentlyContinue | Stop-Process -Force
-    Remove-ItemProperty -Path $RunKey -Name SteamUpdateAll -ErrorAction SilentlyContinue
-    Remove-Item -Recurse -Force $Fake -ErrorAction SilentlyContinue
-    if (Test-Path $Marker) { Remove-Item -Recurse -Force "HKCU:\Software\Valve" -ErrorAction SilentlyContinue }
-    else { Remove-ItemProperty -Path $SteamKey -Name SteamPath -ErrorAction SilentlyContinue }
-    foreach ($d in @((Split-Path $StateFile), (Split-Path $Installed), $Work)) {
-        Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue
-    }
+    Cleanup
     Check "cleanup: fake Steam gone"     (-not (Test-Path $Fake))
     Check "cleanup: registry entry gone" (-not (Get-ItemProperty -Path $SteamKey -Name SteamPath -ErrorAction SilentlyContinue))
     Check "cleanup: work folder gone"    (-not (Test-Path $Work))
