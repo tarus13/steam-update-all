@@ -1,5 +1,9 @@
 Adds an **Update All** button to Steam's Downloads page.
 
+**New in 1.1:** the button works in Big Picture (controller and keyboard; shown only when
+updates are waiting). On Windows it is listed in Installed apps, so it can be uninstalled
+from Settings. The helper puts Steam's debug-port file back if a Steam update removes it.
+
 - **Windows:** run `steam-update-all.exe` and click **Yes**.
 - **Linux:** `chmod +x steam-update-all && ./steam-update-all install`
 

@@ -1,7 +1,9 @@
 # Steam Update All
 
 Steam delays updates for games you haven't played recently and has no button to start them all.
-This adds an **Update All** button to the Downloads page, above "Up Next".
+This adds an **Update All** button to the Downloads page, above "Up Next", in the desktop
+window and in Big Picture (where it works with a controller and shows only when updates are
+waiting).
 
 Linux and Windows. macOS is not supported yet.
 
@@ -9,7 +11,8 @@ Linux and Windows. macOS is not supported yet.
 
 Download from [Releases](../../releases/latest), then:
 
-- **Windows:** double-click `steam-update-all.exe` and click **Yes**. Double-click it again to uninstall.
+- **Windows:** double-click `steam-update-all.exe` and click **Yes**. To uninstall, use
+  **Settings > Apps > Installed apps** or double-click the program again.
 - **Linux:** `chmod +x steam-update-all && ./steam-update-all install`
   (`uninstall` and `status` also work).
 
