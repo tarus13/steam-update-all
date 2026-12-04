@@ -13,10 +13,11 @@ provides=('steam-update-all')
 conflicts=('steam-update-all')
 install=steam-update-all.install
 _release="$url/releases/download/v$pkgver"
-source=("steam-update-all-$pkgver::$_release/steam-update-all"
-        "steam-update-all-$pkgver.service::$_release/steam-update-all.service"
-        "steam-update-all-$pkgver.desktop::$_release/steam-update-all.desktop"
-        "LICENSE-$pkgver::$_release/LICENSE")
+_code="https://raw.githubusercontent.com/tarus13/steam-update-all/v$pkgver"
+source=("steam-update-all-$pkgver::$_release/steam-update-all-linux"
+        "steam-update-all-$pkgver.service::$_code/packaging/steam-update-all.service"
+        "steam-update-all-$pkgver.desktop::$_code/packaging/steam-update-all.desktop"
+        "LICENSE-$pkgver::$_code/LICENSE")
 sha256sums=('267facbe7873aaedbf3ad3ef125d148df233f7218708329d140841616fcbbfe5'
             '33bf4a205d2e185a2de42e2464f8bc02dca682f279923fc7fe7f680f1195fab7'
             '0259f17596a887dcbf070a2d4ff8cdaf27d6220c3b6491b80343f653fee4596b'

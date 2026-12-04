@@ -11,9 +11,9 @@ Linux and Windows. macOS is not supported yet.
 
 Download from [Releases](../../releases/latest), then:
 
-- **Windows:** double-click `steam-update-all.exe` and click **Yes**. To uninstall, use
+- **Windows:** download `steam-update-all-windows.exe`, double-click it and click **Yes**. To uninstall, use
   **Settings > Apps > Installed apps** or double-click the program again.
-- **Linux:** `chmod +x steam-update-all && ./steam-update-all install`
+- **Linux:** download `steam-update-all-linux`, then run `chmod +x steam-update-all-linux && ./steam-update-all-linux install`
   (`uninstall` and `status` also work).
 
 After the first install, fully quit Steam (**Steam menu > Exit**, not just closing the window) and open it again.
