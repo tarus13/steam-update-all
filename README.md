@@ -42,7 +42,7 @@ Uninstall removes all of that. Nothing is changed for other users or outside the
 
 ## Code signing policy
 
-See [Code signing policy](CODE_SIGNING_POLICY.md).
+Windows releases are being set up for free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). See the [Code signing policy](CODE_SIGNING_POLICY.md).
 
 ## Development
 
