@@ -354,13 +354,26 @@ fn background_helper_hands_over_after_an_upgrade() {
     let home = tempfile::tempdir().unwrap();
     let copy = home.path().join("steam-update-all");
     std::fs::copy(env!("CARGO_BIN_EXE_steam-update-all"), &copy).unwrap();
-    let mut child = command_for(&copy)
-        .arg("run")
-        .env("HOME", home.path())
-        .env("STEAM_UPDATE_ALL_PORT", closed_port().to_string())
-        .stdout(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
+    // Starting a just-copied program can briefly fail with "Text file busy" while other
+    // tests run in parallel (a Linux quirk); try again for a moment.
+    let port = closed_port().to_string();
+    let mut tries = 0;
+    let mut child = loop {
+        match command_for(&copy)
+            .arg("run")
+            .env("HOME", home.path())
+            .env("STEAM_UPDATE_ALL_PORT", &port)
+            .stdout(std::process::Stdio::piped())
+            .spawn()
+        {
+            Ok(c) => break c,
+            Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy && tries < 50 => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            }
+            Err(e) => panic!("could not start the copy: {e}"),
+        }
+    };
     std::thread::sleep(std::time::Duration::from_millis(1500));
     assert!(
         child.try_wait().unwrap().is_none(),
