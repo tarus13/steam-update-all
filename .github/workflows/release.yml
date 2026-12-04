@@ -87,28 +87,33 @@ jobs:
           pattern: release-*
           path: dist
           merge-multiple: true
-      - name: Name the downloads so it's clear which is which
+      - name: Name the downloads with version and system (e.g. steam-update-all-1.2-linux)
         working-directory: dist
         run: |
+          v="${GITHUB_REF_NAME#v}"
           test "$(ls | sort | tr '\n' ' ')" = "steam-update-all steam-update-all.exe "
-          mv steam-update-all steam-update-all-linux
-          mv steam-update-all.exe steam-update-all-windows.exe
+          mv steam-update-all "steam-update-all-$v-linux"
+          mv steam-update-all.exe "steam-update-all-$v-windows.exe"
       - name: The exact files being published still run
         working-directory: dist
         run: |
+          v="${GITHUB_REF_NAME#v}"
           ls -l
-          chmod +x steam-update-all-linux
-          test "$(./steam-update-all-linux --version)" = "$(grep -m1 '^version' ../Cargo.toml | cut -d'"' -f2)"
+          chmod +x "steam-update-all-$v-linux"
+          test "$("./steam-update-all-$v-linux" --version)" = "$(grep -m1 '^version' ../Cargo.toml | cut -d'"' -f2)"
       - name: Checksums
         working-directory: dist
         run: |
-          sha256sum steam-update-all-linux steam-update-all-windows.exe > SHA256SUMS.txt
+          v="${GITHUB_REF_NAME#v}"
+          sha256sum "steam-update-all-$v-linux" "steam-update-all-$v-windows.exe" > SHA256SUMS.txt
           cat SHA256SUMS.txt
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          v="${GITHUB_REF_NAME#v}"
+          sed "s/{{version}}/$v/g" RELEASE_NOTES.md > dist-notes.md
           gh release create "$GITHUB_REF_NAME" \
             --title "Steam Update All $GITHUB_REF_NAME" \
-            --notes-file RELEASE_NOTES.md \
-            dist/steam-update-all-linux dist/steam-update-all-windows.exe dist/SHA256SUMS.txt
+            --notes-file dist-notes.md \
+            "dist/steam-update-all-$v-linux" "dist/steam-update-all-$v-windows.exe" dist/SHA256SUMS.txt

@@ -8,8 +8,9 @@ package `steam-update-all-bin` is coming.
 are waiting). On Windows it is listed in Installed apps. The helper puts Steam's debug-port
 file back if a Steam update removes it.
 
-- **Windows:** download `steam-update-all-windows.exe`, run it and click **Yes**.
-- **Linux:** download `steam-update-all-linux`, then run `chmod +x steam-update-all-linux && ./steam-update-all-linux install`
+- **Windows:** download `steam-update-all-{{version}}-windows.exe`, run it and click **Yes**.
+- **Linux:** download `steam-update-all-{{version}}-linux`, then run
+  `chmod +x steam-update-all-{{version}}-linux && ./steam-update-all-{{version}}-linux install`
 
 After installing, fully quit Steam (**Steam menu > Exit**) and open it again. See the README for the safety notes.
 

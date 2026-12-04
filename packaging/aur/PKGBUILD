@@ -14,7 +14,7 @@ conflicts=('steam-update-all')
 install=steam-update-all.install
 _release="$url/releases/download/v$pkgver"
 _code="https://raw.githubusercontent.com/tarus13/steam-update-all/v$pkgver"
-source=("steam-update-all-$pkgver::$_release/steam-update-all-linux"
+source=("steam-update-all-$pkgver::$_release/steam-update-all-$pkgver-linux"
         "steam-update-all-$pkgver.service::$_code/packaging/steam-update-all.service"
         "steam-update-all-$pkgver.desktop::$_code/packaging/steam-update-all.desktop"
         "LICENSE-$pkgver::$_code/LICENSE")
