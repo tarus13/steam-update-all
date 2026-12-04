@@ -14,10 +14,9 @@ Download from [Releases](../../releases/latest), then:
 - **Windows:** download the file ending in `-windows.exe`, double-click it and click **Yes**. To uninstall, use
   **Settings > Apps > Installed apps** or double-click the program again.
 - **Linux:** download the file ending in `-linux`, then run `chmod +x steam-update-all-*-linux`
-  and `./steam-update-all-*-linux install`
+  and `./steam-update-all-*-linux install` (`uninstall` and `status` also work).
 - **Bazzite and other Homebrew users:** `brew install tarus13/tap/steam-update-all`, then
-  `steam-update-all install`
-  (`uninstall` and `status` also work).
+  `steam-update-all install`.
 
 After the first install, fully quit Steam (**Steam menu > Exit**, not just closing the window) and open it again.
 
