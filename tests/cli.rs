@@ -380,12 +380,18 @@ fn removing_live_buttons_counts_windows_that_had_one() {
         window("B", "Steam"),
         window("C", "Steam"),
         window("D", "Other"),
+        window("S", "SharedJSContext"),
     ]);
     steam.answer(Ok("removed"));
+    steam.answer(Ok("removed"));
     steam.answer(Ok("absent"));
-    steam.answer(Err(Error::Unreachable("x".into())));
-    assert_eq!(cli::remove_live_buttons(&steam), 1);
-    assert_eq!(steam.eval_count(), 3);
+    steam.answer(Ok("removed"));
+    assert_eq!(cli::remove_live_buttons(&steam), 3);
+    assert_eq!(steam.eval_count(), 4);
+    assert!(steam.evaluated.borrow()[3].0.ends_with("/S"));
+    let failing = FakeSteam::with_targets(vec![window("A", "Steam")]);
+    failing.answer(Err(Error::Unreachable("x".into())));
+    assert_eq!(cli::remove_live_buttons(&failing), 0);
     assert_eq!(cli::remove_live_buttons(&FakeSteam::down()), 0);
 }
 

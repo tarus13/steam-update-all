@@ -10,6 +10,7 @@ use steam_update_all::devtools::Local;
 use steam_update_all::injector::{self, Injector};
 use steam_update_all::paths::{self, CURRENT_OS, Env};
 use steam_update_all::payload;
+use steam_update_all::targets::Kind;
 use steam_update_all::upkeep::{self, Upkeep};
 
 fn main() -> ExitCode {
@@ -69,7 +70,13 @@ fn execute(command: Command) -> ExitCode {
 
 fn run_service() -> ExitCode {
     let devtools = devtools();
-    let mut injector = Injector::new(payload::expression(), injector::RECHECK);
+    let mut injector = Injector::new(
+        vec![
+            (Kind::MainWindow, payload::expression()),
+            (Kind::Background, payload::native_expression()),
+        ],
+        injector::RECHECK,
+    );
     let mut upkeep = Upkeep::new(
         paths::config_dir(CURRENT_OS, &Env::from_system()),
         upkeep::EVERY,

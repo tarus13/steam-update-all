@@ -1,7 +1,9 @@
-//! The JavaScript button and the expression that installs it in Steam's window.
+//! The JavaScript buttons and the expressions that install them in Steam.
 
-/// The button code, compiled into the helper.
+/// The desktop button, compiled into the helper.
 pub const BUTTON_JS: &str = include_str!("../button/update-all.js");
+/// The Big Picture button (Steam-native, for keyboard and controller), compiled in too.
+pub const NATIVE_JS: &str = include_str!("../button/native.js");
 
 /// 64-bit FNV-1a hash: a stable fingerprint of the button code.
 pub fn fnv1a64(data: &[u8]) -> u64 {
@@ -19,18 +21,30 @@ pub fn version_of(js: &str) -> String {
     format!("{:016x}", fnv1a64(js.as_bytes()))
 }
 
-/// A JavaScript expression that installs `js` into the window it runs in.
-pub fn expression_for(js: &str, version: &str) -> String {
+/// A JavaScript expression that runs `js` and installs its `global` object into the window
+/// it runs in.
+pub fn install_expression(js: &str, global: &str, version: &str) -> String {
     let version = serde_json::Value::String(version.to_owned());
-    format!("(() => {{\n{js}\n;return HKUpdateAll.install(window, {version});\n}})()")
+    format!("(() => {{\n{js}\n;return {global}.install(window, {version});\n}})()")
 }
 
-/// The expression for the built-in button.
+/// A JavaScript expression that installs the desktop button `js` into the window it runs in.
+pub fn expression_for(js: &str, version: &str) -> String {
+    install_expression(js, "HKUpdateAll", version)
+}
+
+/// The expression for the built-in desktop button.
 pub fn expression() -> String {
     expression_for(BUTTON_JS, &version_of(BUTTON_JS))
 }
 
-/// Removes the button from an open Steam window (used by uninstall).
-pub const REMOVE_EXPRESSION: &str = "(() => { const m = window.__hkUpdateAll; \
-if (m && typeof m.cleanup === 'function') { m.cleanup(); delete window.__hkUpdateAll; return 'removed'; } \
-return 'absent'; })()";
+/// The expression for the built-in Big Picture button (goes into Steam's background context).
+pub fn native_expression() -> String {
+    install_expression(NATIVE_JS, "HKNative", &version_of(NATIVE_JS))
+}
+
+/// Removes whichever button is installed in a window (used by uninstall).
+pub const REMOVE_EXPRESSION: &str = "(() => { let r = 'absent'; \
+for (const k of ['__hkUpdateAll', '__hkUpdateAllNative']) { const m = window[k]; \
+if (m && typeof m.cleanup === 'function') { m.cleanup(); delete window[k]; r = 'removed'; } } \
+return r; })()";

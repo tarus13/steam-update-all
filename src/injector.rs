@@ -1,10 +1,11 @@
-//! Keeps the button present in every open Steam main window.
+//! Keeps the buttons present: the desktop button in Steam's main windows and the Big Picture
+//! button in Steam's background context.
 
 use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 use crate::devtools::DevTools;
-use crate::targets::main_windows;
+use crate::targets::{Kind, of_kind};
 
 /// How often to look again while Steam is running.
 pub const POLL_STEAM_UP: Duration = Duration::from_secs(5);
@@ -16,11 +17,11 @@ pub const RECHECK: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     /// The button was put into window `id`.
-    Injected(String),
-    /// Window `id` doesn't offer the download controls (Steam changed?).
-    NoApi(String),
+    Injected(Kind, String),
+    /// Window `id` doesn't offer the needed parts (Steam changed?).
+    NoApi(Kind, String),
     /// Window `id` couldn't be reached or the script failed.
-    Failed(String, String),
+    Failed(Kind, String, String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,15 +42,16 @@ impl Tick {
 }
 
 pub struct Injector {
-    expression: String,
+    jobs: Vec<(Kind, String)>,
     recheck: Duration,
     checked: HashMap<String, Instant>,
 }
 
 impl Injector {
-    pub fn new(expression: String, recheck: Duration) -> Self {
+    /// `jobs`: which expression goes into which kind of window.
+    pub fn new(jobs: Vec<(Kind, String)>, recheck: Duration) -> Self {
         Injector {
-            expression,
+            jobs,
             recheck,
             checked: HashMap::new(),
         }
@@ -74,26 +76,30 @@ impl Injector {
         };
         let mut events = Vec::new();
         let mut live = HashSet::new();
-        for target in main_windows(&targets) {
-            live.insert(target.id.clone());
-            if let Some(last) = self.checked.get(&target.id)
-                && now.duration_since(*last) < self.recheck
-            {
-                continue;
-            }
-            let Some(ws_url) = target.ws_url.as_deref() else {
-                continue;
-            };
-            match devtools.evaluate(ws_url, &self.expression) {
-                Ok(answer) => {
-                    match answer.as_str() {
-                        "injected" => events.push(Event::Injected(target.id.clone())),
-                        "no-api" => events.push(Event::NoApi(target.id.clone())),
-                        _ => {}
-                    }
-                    self.checked.insert(target.id.clone(), now);
+        for (kind, expression) in &self.jobs {
+            for target in of_kind(&targets, *kind) {
+                live.insert(target.id.clone());
+                if let Some(last) = self.checked.get(&target.id)
+                    && now.duration_since(*last) < self.recheck
+                {
+                    continue;
                 }
-                Err(e) => events.push(Event::Failed(target.id.clone(), e.to_string())),
+                let Some(ws_url) = target.ws_url.as_deref() else {
+                    continue;
+                };
+                match devtools.evaluate(ws_url, expression) {
+                    Ok(answer) => {
+                        match answer.as_str() {
+                            "injected" => events.push(Event::Injected(*kind, target.id.clone())),
+                            "no-api" => events.push(Event::NoApi(*kind, target.id.clone())),
+                            _ => {}
+                        }
+                        self.checked.insert(target.id.clone(), now);
+                    }
+                    Err(e) => {
+                        events.push(Event::Failed(*kind, target.id.clone(), e.to_string()));
+                    }
+                }
             }
         }
         self.checked.retain(|id, _| live.contains(id));
@@ -107,11 +113,22 @@ impl Injector {
 /// Human-readable log line for an event.
 pub fn describe(event: &Event) -> String {
     match event {
-        Event::Injected(id) => format!("button added to Steam window {id}"),
-        Event::NoApi(id) => format!(
+        Event::Injected(Kind::MainWindow, id) => format!("button added to Steam window {id}"),
+        Event::Injected(Kind::Background, id) => {
+            format!("Big Picture button loaded into Steam's background context {id}")
+        }
+        Event::NoApi(Kind::MainWindow, id) => format!(
             "Steam window {id} has no download controls; a Steam update may have changed them"
         ),
-        Event::Failed(id, why) => format!("could not update Steam window {id}: {why}"),
+        Event::NoApi(Kind::Background, id) => format!(
+            "Steam's background context {id} lacks the parts for the Big Picture button; a Steam update may have changed them"
+        ),
+        Event::Failed(Kind::MainWindow, id, why) => {
+            format!("could not update Steam window {id}: {why}")
+        }
+        Event::Failed(Kind::Background, id, why) => {
+            format!("could not update Steam's background context {id}: {why}")
+        }
     }
 }
 

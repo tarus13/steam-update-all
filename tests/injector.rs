@@ -6,9 +6,10 @@ use std::time::{Duration, Instant};
 use common::{FakeSteam, window};
 use steam_update_all::devtools::Error;
 use steam_update_all::injector::*;
+use steam_update_all::targets::Kind;
 
 fn injector() -> Injector {
-    Injector::new("EXPR".into(), RECHECK)
+    Injector::new(vec![(Kind::MainWindow, "EXPR".into())], RECHECK)
 }
 
 #[test]
@@ -54,7 +55,10 @@ fn injects_into_each_main_window_only() {
     assert!(tick.steam_up);
     assert_eq!(
         tick.events,
-        vec![Event::Injected("A".into()), Event::Injected("C".into())]
+        vec![
+            Event::Injected(Kind::MainWindow, "A".into()),
+            Event::Injected(Kind::MainWindow, "C".into())
+        ]
     );
     let evaluated = steam.evaluated.borrow();
     assert_eq!(
@@ -86,7 +90,10 @@ fn reports_missing_download_controls_and_waits_before_retrying() {
     steam.answer(Ok("no-api"));
     let mut inj = injector();
     let t0 = Instant::now();
-    assert_eq!(inj.tick(&steam, t0).events, vec![Event::NoApi("A".into())]);
+    assert_eq!(
+        inj.tick(&steam, t0).events,
+        vec![Event::NoApi(Kind::MainWindow, "A".into())]
+    );
     inj.tick(&steam, t0 + Duration::from_secs(5));
     assert_eq!(steam.eval_count(), 1);
 }
@@ -99,7 +106,7 @@ fn failures_are_reported_and_retried_next_tick() {
     let t0 = Instant::now();
     let tick = inj.tick(&steam, t0);
     assert!(
-        matches!(&tick.events[..], [Event::Failed(id, why)] if id == "A" && why.contains("reset"))
+        matches!(&tick.events[..], [Event::Failed(Kind::MainWindow, id, why)] if id == "A" && why.contains("reset"))
     );
     assert_eq!(inj.checked_windows(), 0);
     inj.tick(&steam, t0 + Duration::from_secs(5));
@@ -121,21 +128,37 @@ fn forgets_closed_windows_and_everything_when_steam_quits() {
     assert_eq!(inj.checked_windows(), 0);
     *steam.targets.borrow_mut() = Ok(vec![window("B", "Steam")]);
     let tick = inj.tick(&steam, t0 + Duration::from_secs(15));
-    assert_eq!(tick.events, vec![Event::Injected("B".into())]);
+    assert_eq!(
+        tick.events,
+        vec![Event::Injected(Kind::MainWindow, "B".into())]
+    );
 }
 
 #[test]
 fn describes_events_for_the_log() {
     assert_eq!(
-        describe(&Event::Injected("A".into())),
+        describe(&Event::Injected(Kind::MainWindow, "A".into())),
         "button added to Steam window A"
     );
     assert!(
-        describe(&Event::NoApi("A".into())).contains("Steam window A has no download controls")
+        describe(&Event::NoApi(Kind::MainWindow, "A".into()))
+            .contains("Steam window A has no download controls")
     );
     assert_eq!(
-        describe(&Event::Failed("A".into(), "why".into())),
+        describe(&Event::Failed(Kind::MainWindow, "A".into(), "why".into())),
         "could not update Steam window A: why"
+    );
+    assert_eq!(
+        describe(&Event::Injected(Kind::Background, "S".into())),
+        "Big Picture button loaded into Steam's background context S"
+    );
+    assert!(
+        describe(&Event::NoApi(Kind::Background, "S".into()))
+            .starts_with("Steam's background context S lacks the parts for the Big Picture button")
+    );
+    assert_eq!(
+        describe(&Event::Failed(Kind::Background, "S".into(), "why".into())),
+        "could not update Steam's background context S: why"
     );
 }
 
@@ -188,4 +211,49 @@ fn run_loop_waits_longer_while_steam_is_closed() {
         |_| panic!("nothing to log"),
     );
     assert_eq!(sleeps, vec![POLL_STEAM_DOWN]);
+}
+
+#[test]
+fn each_kind_of_window_gets_its_own_script() {
+    let steam = FakeSteam::with_targets(vec![
+        window("A", "Steam"),
+        window("S", "SharedJSContext"),
+        window("X", "Something else"),
+    ]);
+    let mut inj = Injector::new(
+        vec![
+            (Kind::MainWindow, "DESKTOP".into()),
+            (Kind::Background, "BIGPICTURE".into()),
+        ],
+        RECHECK,
+    );
+    let tick = inj.tick(&steam, Instant::now());
+    assert_eq!(
+        tick.events,
+        vec![
+            Event::Injected(Kind::MainWindow, "A".into()),
+            Event::Injected(Kind::Background, "S".into())
+        ]
+    );
+    let evaluated = steam.evaluated.borrow();
+    assert_eq!(evaluated.len(), 2);
+    assert!(evaluated[0].0.ends_with("/A") && evaluated[0].1 == "DESKTOP");
+    assert!(evaluated[1].0.ends_with("/S") && evaluated[1].1 == "BIGPICTURE");
+    assert_eq!(inj.checked_windows(), 2);
+}
+
+#[test]
+fn background_problems_are_reported_as_such() {
+    let steam = FakeSteam::with_targets(vec![window("S", "SharedJSContext")]);
+    steam.answer(Ok("no-api"));
+    let mut inj = Injector::new(vec![(Kind::Background, "B".into())], RECHECK);
+    assert_eq!(
+        inj.tick(&steam, Instant::now()).events,
+        vec![Event::NoApi(Kind::Background, "S".into())]
+    );
+    steam.answer(Err(steam_update_all::devtools::Error::Unreachable(
+        "x".into(),
+    )));
+    let tick = inj.tick(&steam, Instant::now() + RECHECK);
+    assert!(matches!(&tick.events[..], [Event::Failed(Kind::Background, id, _)] if id == "S"));
 }

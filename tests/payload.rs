@@ -39,8 +39,23 @@ fn built_in_expression_uses_the_button_and_its_version() {
 }
 
 #[test]
-fn remove_expression_calls_cleanup() {
+fn remove_expression_cleans_up_both_buttons() {
     assert!(REMOVE_EXPRESSION.contains("cleanup()"));
+    assert!(REMOVE_EXPRESSION.contains("'__hkUpdateAll'"));
+    assert!(REMOVE_EXPRESSION.contains("'__hkUpdateAllNative'"));
     assert!(REMOVE_EXPRESSION.contains("'removed'"));
     assert!(REMOVE_EXPRESSION.contains("'absent'"));
+}
+
+#[test]
+fn big_picture_expression_installs_the_native_button() {
+    assert_eq!(
+        install_expression("JS", "G", "v"),
+        "(() => {\nJS\n;return G.install(window, \"v\");\n})()"
+    );
+    let e = native_expression();
+    assert!(e.contains(NATIVE_JS));
+    assert!(e.contains("return HKNative.install(window, "));
+    assert!(e.contains(&version_of(NATIVE_JS)));
+    assert!(NATIVE_JS.contains("const HKNative"));
 }

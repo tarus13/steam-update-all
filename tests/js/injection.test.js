@@ -59,3 +59,27 @@ describe("injected expression", () => {
     expect(resumed).toEqual([[42, "0"]]);
   });
 });
+
+describe("injected Big Picture expression", () => {
+  const NATIVE = readFileSync(new URL("../../button/native.js", import.meta.url), "utf8");
+  const nativeExpression = (version) =>
+    `(() => {\n${NATIVE}\n;return HKNative.install(window, ${JSON.stringify(version)});\n})()`;
+
+  function background() {
+    const dom = new JSDOM("<!DOCTYPE html><body></body>", { runScripts: "outside-only" });
+    if (globalThis.__stryker__) dom.window.__stryker__ = globalThis.__stryker__;
+    dom.window.eval(`window.SteamClient = { Downloads: { ResumeAppUpdate() {} } };
+      window.downloadsStore = { AllTransfers: [], CurrentViewingRemoteClientID: "0" };
+      window.g_PopupManager = { GetPopups: () => [][Symbol.iterator]() };`);
+    opened.push(dom.window);
+    return dom.window;
+  }
+
+  it("installs in Steam's background context without CommonJS and leaves no globals behind", () => {
+    const win = background();
+    expect(win.eval(nativeExpression("abc"))).toBe("injected");
+    expect(win.eval("typeof HKNative")).toBe("undefined");
+    expect(win.eval(nativeExpression("abc"))).toBe("already");
+    win.eval("window.__hkUpdateAllNative.cleanup()");
+  });
+});

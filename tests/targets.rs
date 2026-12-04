@@ -35,3 +35,22 @@ fn picks_only_connectable_steam_main_windows() {
     assert_eq!(ids, ["A", "E"]);
     assert_eq!(MAIN_WINDOW_TITLE, "Steam");
 }
+
+#[test]
+fn background_context_and_kinds() {
+    let mut no_ws = window("D", "SharedJSContext");
+    no_ws.ws_url = None;
+    let mut iframe = window("E", "SharedJSContext");
+    iframe.kind = "iframe".into();
+    let all = vec![
+        window("A", "Steam"),
+        window("S", "SharedJSContext"),
+        no_ws,
+        iframe,
+    ];
+    let ids = |v: Vec<&Target>| v.iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+    assert_eq!(ids(background_contexts(&all)), ["S"]);
+    assert_eq!(ids(of_kind(&all, Kind::Background)), ["S"]);
+    assert_eq!(ids(of_kind(&all, Kind::MainWindow)), ["A"]);
+    assert_eq!(BACKGROUND_TITLE, "SharedJSContext");
+}

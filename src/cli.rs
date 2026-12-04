@@ -11,7 +11,7 @@ use crate::devtools::DevTools;
 use crate::paths::{self, Env, Os};
 use crate::payload;
 use crate::state::{self, State};
-use crate::targets::main_windows;
+use crate::targets::{background_contexts, main_windows};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Command {
@@ -158,13 +158,15 @@ pub fn install<D: DevTools, R: Runner>(
     Ok(out)
 }
 
-/// Removes the button from any open Steam window. Returns how many windows had it.
+/// Removes the buttons from Steam's open windows and background context. Returns how many
+/// had one.
 pub fn remove_live_buttons(devtools: &impl DevTools) -> usize {
     let Ok(targets) = devtools.list_targets() else {
         return 0;
     };
     main_windows(&targets)
         .into_iter()
+        .chain(background_contexts(&targets))
         .filter_map(|t| t.ws_url.as_deref())
         .filter(|ws| devtools.evaluate(ws, payload::REMOVE_EXPRESSION).as_deref() == Ok("removed"))
         .count()
