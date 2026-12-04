@@ -19,7 +19,7 @@ source=("steam-update-all-$pkgver::$_release/steam-update-all-$pkgver-linux"
         "steam-update-all-$pkgver.desktop::$_code/packaging/steam-update-all.desktop"
         "LICENSE-$pkgver::$_code/LICENSE")
 sha256sums=('3cd0f0b3ebd4c2c6d9c98bd5f6c2c7fda5b7930d8056e6592fab0a6099838893'
-            '33bf4a205d2e185a2de42e2464f8bc02dca682f279923fc7fe7f680f1195fab7'
+            '928a2612d98f9e8675415043eb399d9d068412c59371672f352e5d5ac482a8b3'
             '0259f17596a887dcbf070a2d4ff8cdaf27d6220c3b6491b80343f653fee4596b'
             'acecb5deea3f3271190523d7f2336fb0265b65345fc80b56ca4f208b514f4496')
 
