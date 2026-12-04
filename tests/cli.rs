@@ -589,7 +589,8 @@ fn dialog_questions() {
 }
 
 /// Homebrew: run from its stable opt shortcut, keep our own service file pointing there,
-/// never copy or delete Homebrew's files.
+/// never copy or delete Homebrew's files. (Homebrew paths are Unix paths.)
+#[cfg(unix)]
 #[test]
 fn install_from_homebrew_uses_its_stable_shortcut() {
     let w = World::new();
