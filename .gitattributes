@@ -1,0 +1,4 @@
+# Same line endings on every platform: Linux packaging files and the button code (whose
+# fingerprint is its version) must be identical on Windows checkouts too.
+* text=auto eol=lf
+*.cmd text eol=crlf
