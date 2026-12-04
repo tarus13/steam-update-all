@@ -14,8 +14,8 @@ pkgbase = steam-update-all-bin
 	source = steam-update-all-1.2.service::https://raw.githubusercontent.com/tarus13/steam-update-all/v1.2/packaging/steam-update-all.service
 	source = steam-update-all-1.2.desktop::https://raw.githubusercontent.com/tarus13/steam-update-all/v1.2/packaging/steam-update-all.desktop
 	source = LICENSE-1.2::https://raw.githubusercontent.com/tarus13/steam-update-all/v1.2/LICENSE
-	sha256sums = 3cd0f0b3ebd4c2c6d9c98bd5f6c2c7fda5b7930d8056e6592fab0a6099838893
-	sha256sums = 928a2612d98f9e8675415043eb399d9d068412c59371672f352e5d5ac482a8b3
+	sha256sums = 153a37d95d35ac569643cb5aec5f05b1eb3d2f4088022153777962aa500ec250
+	sha256sums = 487f62f8a65b996c9167f171fbe4c3fd30cfe330297d606542eb0f910a46c8c4
 	sha256sums = 0259f17596a887dcbf070a2d4ff8cdaf27d6220c3b6491b80343f653fee4596b
 	sha256sums = acecb5deea3f3271190523d7f2336fb0265b65345fc80b56ca4f208b514f4496
 
