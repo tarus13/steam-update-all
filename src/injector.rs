@@ -115,16 +115,22 @@ pub fn describe(event: &Event) -> String {
     }
 }
 
-/// The service loop. `keep_going` lets tests stop it; the real service never stops.
+/// The service loop. `upkeep` runs each pass (see [`crate::upkeep`]); `keep_going` lets
+/// tests stop the loop, the real service never stops.
 pub fn run(
     devtools: &impl DevTools,
     injector: &mut Injector,
+    mut upkeep: impl FnMut(Instant) -> Option<String>,
     mut sleep: impl FnMut(Duration),
     mut keep_going: impl FnMut() -> bool,
     mut log: impl FnMut(&str),
 ) {
     while keep_going() {
-        let tick = injector.tick(devtools, Instant::now());
+        let now = Instant::now();
+        if let Some(line) = upkeep(now) {
+            log(&line);
+        }
+        let tick = injector.tick(devtools, now);
         for event in &tick.events {
             log(&describe(event));
         }

@@ -204,3 +204,119 @@ fn windows_run_key_round_trip() {
     assert!(!is_installed(Os::Windows, &env));
     uninstall(Os::Windows, &env, &mut r).unwrap();
 }
+
+#[test]
+fn installed_apps_entry() {
+    let exe = Path::new("C:/Users/u/AppData/Local/Programs/SteamUpdateAll/steam-update-all.exe");
+    let entry = apps_entry(exe, 1_308_160);
+    let get = |name: &str| {
+        entry
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, v)| v.clone())
+    };
+    let text = |s: &str| Some(AppValue::Text(s.to_owned()));
+    assert_eq!(get("DisplayName"), text("Steam Update All"));
+    assert_eq!(get("DisplayVersion"), text(env!("CARGO_PKG_VERSION")));
+    assert_eq!(get("Publisher"), text("tarus13"));
+    assert_eq!(get("DisplayIcon"), text(&exe.display().to_string()));
+    assert_eq!(
+        get("InstallLocation"),
+        text(&exe.parent().unwrap().display().to_string())
+    );
+    assert_eq!(
+        get("UninstallString"),
+        text(&format!("\"{}\" uninstall", exe.display()))
+    );
+    assert_eq!(
+        get("URLInfoAbout"),
+        text("https://github.com/tarus13/steam-update-all")
+    );
+    assert_eq!(get("NoModify"), Some(AppValue::Number(1)));
+    assert_eq!(get("NoRepair"), Some(AppValue::Number(1)));
+    assert_eq!(get("EstimatedSize"), Some(AppValue::Number(1278)));
+    assert_eq!(entry.len(), 10);
+    assert_eq!(APP_KEY, "SteamUpdateAll");
+    // Sizes round up to whole KB, and absurd sizes are capped.
+    let size = |bytes| {
+        apps_entry(exe, bytes)
+            .into_iter()
+            .find(|(n, _)| *n == "EstimatedSize")
+            .map(|(_, v)| v)
+    };
+    assert_eq!(size(1), Some(AppValue::Number(1)));
+    assert_eq!(size(0), Some(AppValue::Number(0)));
+    assert_eq!(size(u64::MAX), Some(AppValue::Number(u32::MAX)));
+    assert_eq!(
+        apps_entry(Path::new("bare.exe"), 0)
+            .into_iter()
+            .find(|(n, _)| *n == "InstallLocation")
+            .map(|(_, v)| v),
+        Some(AppValue::Text(String::new()))
+    );
+}
+
+#[cfg(not(windows))]
+#[test]
+fn moving_a_running_program_is_windows_only() {
+    let e = move_running_exe_away(Path::new("x")).unwrap_err();
+    assert_eq!(e.kind(), std::io::ErrorKind::Unsupported);
+}
+
+/// Writes the real per-user registry, so only on throwaway CI machines.
+#[cfg(windows)]
+#[test]
+fn windows_installed_apps_entry_round_trip() {
+    if std::env::var_os("STEAM_UPDATE_ALL_CI").is_none() {
+        return;
+    }
+    use winreg::RegKey;
+    use winreg::enums::HKEY_CURRENT_USER;
+    let dir = tempfile::tempdir().unwrap();
+    // A harmless program to "start": a copy of where.exe, which exits immediately.
+    let exe = dir.path().join("steam-update-all.exe");
+    std::fs::copy(
+        PathBuf::from(std::env::var("SystemRoot").unwrap())
+            .join("System32")
+            .join("where.exe"),
+        &exe,
+    )
+    .unwrap();
+    let env = Env::default();
+    let mut r = FakeRunner::default();
+    install(Os::Windows, &env, &exe, &mut r).unwrap();
+    let key = RegKey::predef(HKEY_CURRENT_USER)
+        .open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SteamUpdateAll")
+        .unwrap();
+    let name: String = key.get_value("DisplayName").unwrap();
+    let uninstall_cmd: String = key.get_value("UninstallString").unwrap();
+    let size: u32 = key.get_value("EstimatedSize").unwrap();
+    let no_modify: u32 = key.get_value("NoModify").unwrap();
+    assert_eq!(name, "Steam Update All");
+    assert_eq!(uninstall_cmd, format!("\"{}\" uninstall", exe.display()));
+    assert!(size > 0);
+    assert_eq!(no_modify, 1);
+    uninstall(Os::Windows, &env, &mut r).unwrap();
+    assert!(
+        RegKey::predef(HKEY_CURRENT_USER)
+            .open_subkey("Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\SteamUpdateAll")
+            .is_err()
+    );
+    assert!(!is_installed(Os::Windows, &env));
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_moves_a_program_out_of_the_way() {
+    let dir = tempfile::tempdir().unwrap();
+    let exe = dir.path().join("steam-update-all.exe");
+    std::fs::write(&exe, b"x").unwrap();
+    move_running_exe_away(&exe).unwrap();
+    assert!(!exe.exists());
+    let moved = std::env::temp_dir().join(format!(
+        "steam-update-all-removed-{}.exe",
+        std::process::id()
+    ));
+    assert!(moved.exists());
+    std::fs::remove_file(moved).unwrap();
+}

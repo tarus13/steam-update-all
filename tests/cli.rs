@@ -279,6 +279,11 @@ fn uninstall_undoes_exactly_what_install_did() {
 
     assert!(!debug_flag::is_present(&w.steam));
     assert!(!w.installed().exists());
+    assert!(
+        !w.installed().parent().unwrap().exists(),
+        "empty program folder removed"
+    );
+    assert!(!w.config().exists(), "empty settings folder removed");
     assert!(w.download.exists());
     assert_eq!(state::load(&w.config()).unwrap(), None);
     assert!(runner.calls.iter().any(|c| c.contains("disable")));
@@ -325,14 +330,8 @@ fn uninstall_from_the_installed_copy() {
     cli::install(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).unwrap();
     let installed = w.installed();
     let out = cli::uninstall(&mut ctx(&w, &down, &mut FakeRunner::default(), &installed)).unwrap();
-    assert!(
-        installed.exists(),
-        "a running program can't delete itself on Windows"
-    );
-    assert!(
-        !out.iter().any(|l| l.starts_with("You can now delete")),
-        "Linux needs no hint"
-    );
+    assert!(!installed.exists(), "Linux can delete the running program");
+    assert!(!out.iter().any(|l| l.starts_with("You can now delete")));
 }
 
 #[test]
@@ -461,16 +460,32 @@ fn removing_the_installed_copy() {
         cli::remove_installed_copy(Os::Linux, &w.download, &other).unwrap(),
         None
     );
-    // It's the running program: kept; Windows users get told where it is.
+    // It's the running program on Windows: moved away (here, on a non-Windows build, that
+    // isn't possible, so the user is told where it is and it stays).
     let me = &w.download;
-    assert_eq!(cli::remove_installed_copy(Os::Linux, me, me).unwrap(), None);
     assert_eq!(
         cli::remove_installed_copy(Os::Windows, me, me).unwrap(),
         Some(format!("You can now delete {}.", me.display()))
     );
     assert!(me.exists());
+    // On Linux the running program can simply be deleted.
+    assert_eq!(cli::remove_installed_copy(Os::Linux, me, me).unwrap(), None);
+    assert!(!me.exists());
     // A folder in the way: reported.
     let dir = w.home.join("a-folder");
     fs::create_dir(&dir).unwrap();
-    assert!(cli::remove_installed_copy(Os::Linux, me, &dir).is_err());
+    assert!(cli::remove_installed_copy(Os::Linux, &w.home.join("x"), &dir).is_err());
+}
+
+#[test]
+fn uninstall_keeps_folders_that_still_hold_other_files() {
+    let w = World::new();
+    let down = FakeSteam::down();
+    cli::install(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).unwrap();
+    let note = w.installed().parent().unwrap().join("someone-elses-file");
+    fs::write(&note, b"x").unwrap();
+    fs::write(w.config().join("also-theirs"), b"x").unwrap();
+    cli::uninstall(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).unwrap();
+    assert!(note.exists());
+    assert!(w.config().join("also-theirs").exists());
 }

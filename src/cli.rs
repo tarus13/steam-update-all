@@ -190,8 +190,11 @@ fn undo_flag(saved: Option<&State>) -> io::Result<Option<String>> {
 
 /// Deletes the installed copy of the helper (unless it is the program running right now).
 pub fn remove_installed_copy(os: Os, current_exe: &Path, exe: &Path) -> io::Result<Option<String>> {
-    if same_file(current_exe, exe) {
-        return Ok((os == Os::Windows).then(|| format!("You can now delete {}.", exe.display())));
+    // Windows can't delete the running program (Linux can): move it out of the way instead.
+    if os == Os::Windows && same_file(current_exe, exe) {
+        return Ok(autostart::move_running_exe_away(exe)
+            .err()
+            .map(|_| format!("You can now delete {}.", exe.display())));
     }
     match fs::remove_file(exe) {
         Ok(()) => Ok(None),
@@ -217,6 +220,11 @@ pub fn uninstall<D: DevTools, R: Runner>(
     };
     out.extend(remove_installed_copy(ctx.os, &ctx.current_exe, &exe)?);
     state::delete(&config)?;
+    // Remove our now-empty folders (remove_dir leaves a folder that still has files in it).
+    let _ = fs::remove_dir(&config);
+    if let Some(dir) = exe.parent() {
+        let _ = fs::remove_dir(dir);
+    }
     Ok(out)
 }
 

@@ -20,3 +20,7 @@ pub fn uninstall() -> io::Result<()> {
 pub fn is_installed() -> bool {
     false
 }
+
+pub fn move_running_exe_away(_exe: &Path) -> io::Result<()> {
+    Err(unsupported())
+}

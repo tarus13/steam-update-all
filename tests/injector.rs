@@ -146,9 +146,14 @@ fn run_loop_logs_events_and_paces_itself() {
     let mut sleeps = Vec::new();
     let mut lines = Vec::new();
     let turns = Cell::new(0);
+    let mut upkeep_calls = 0;
     run(
         &steam,
         &mut inj,
+        |_| {
+            upkeep_calls += 1;
+            (upkeep_calls == 2).then(|| "flag restored".to_owned())
+        },
         |d| sleeps.push(d),
         || {
             turns.set(turns.get() + 1);
@@ -157,7 +162,14 @@ fn run_loop_logs_events_and_paces_itself() {
         |l| lines.push(l.to_owned()),
     );
     assert_eq!(sleeps, vec![POLL_STEAM_UP, POLL_STEAM_UP]);
-    assert_eq!(lines, vec!["button added to Steam window A".to_owned()]);
+    assert_eq!(
+        lines,
+        vec![
+            "button added to Steam window A".to_owned(),
+            "flag restored".to_owned()
+        ]
+    );
+    assert_eq!(upkeep_calls, 2);
     assert_eq!(steam.eval_count(), 1);
 }
 
@@ -170,6 +182,7 @@ fn run_loop_waits_longer_while_steam_is_closed() {
     run(
         &steam,
         &mut inj,
+        |_| None,
         |d| sleeps.push(d),
         || std::mem::replace(&mut first, false),
         |_| panic!("nothing to log"),

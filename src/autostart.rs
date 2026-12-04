@@ -65,6 +65,52 @@ pub fn unit_path(env: &Env) -> Option<PathBuf> {
         .map(|c| c.join("systemd").join("user").join(SERVICE_NAME))
 }
 
+/// Windows: name of the per-user "Installed apps" entry
+/// (`HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\SteamUpdateAll`).
+pub const APP_KEY: &str = "SteamUpdateAll";
+pub const HOMEPAGE: &str = "https://github.com/tarus13/steam-update-all";
+
+/// A registry value of the "Installed apps" entry.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AppValue {
+    Text(String),
+    Number(u32),
+}
+
+/// What Windows shows in "Installed apps" for the installed program `exe` (`size` in bytes).
+/// Its uninstall command runs the installed copy, so deleting the download doesn't matter.
+pub fn apps_entry(exe: &Path, size: u64) -> Vec<(&'static str, AppValue)> {
+    let text = |s: String| AppValue::Text(s);
+    let folder = exe
+        .parent()
+        .map(|p| p.display().to_string())
+        .unwrap_or_default();
+    vec![
+        ("DisplayName", text("Steam Update All".into())),
+        ("DisplayVersion", text(env!("CARGO_PKG_VERSION").into())),
+        ("Publisher", text("tarus13".into())),
+        ("DisplayIcon", text(exe.display().to_string())),
+        ("InstallLocation", text(folder)),
+        (
+            "UninstallString",
+            text(format!("\"{}\" uninstall", exe.display())),
+        ),
+        ("URLInfoAbout", text(HOMEPAGE.into())),
+        ("NoModify", AppValue::Number(1)),
+        ("NoRepair", AppValue::Number(1)),
+        (
+            "EstimatedSize",
+            AppValue::Number(u32::try_from(size.div_ceil(1024)).unwrap_or(u32::MAX)),
+        ),
+    ]
+}
+
+/// Windows can't delete a program that is running, but it can move it: uninstalling from
+/// the installed copy moves it into the temp folder instead.
+pub fn move_running_exe_away(exe: &Path) -> io::Result<()> {
+    windows::move_running_exe_away(exe)
+}
+
 /// The command line stored in Windows' Run key.
 pub fn run_command(exe: &Path) -> String {
     format!("\"{}\" run", exe.display())
