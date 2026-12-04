@@ -5,6 +5,10 @@ Picture (works with a controller; shown only when updates are waiting).
   Uninstall from **Settings > Apps > Installed apps**.
 - **Linux:** download `steam-update-all-{{version}}-linux`, then run
   `chmod +x steam-update-all-{{version}}-linux && ./steam-update-all-{{version}}-linux install`
+- **Bazzite and other Homebrew users:** `brew install tarus13/tap/steam-update-all`, then
+  `steam-update-all install`
+
+**New in 1.1:** Homebrew support (tested on Bazzite); `brew upgrade` keeps it current.
 
 After installing, fully quit Steam (**Steam menu > Exit**) and open it again. See the README for the safety notes.
 

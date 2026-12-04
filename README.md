@@ -15,6 +15,8 @@ Download from [Releases](../../releases/latest), then:
   **Settings > Apps > Installed apps** or double-click the program again.
 - **Linux:** download the file ending in `-linux`, then run `chmod +x steam-update-all-*-linux`
   and `./steam-update-all-*-linux install`
+- **Bazzite and other Homebrew users:** `brew install tarus13/tap/steam-update-all`, then
+  `steam-update-all install`
   (`uninstall` and `status` also work).
 
 After the first install, fully quit Steam (**Steam menu > Exit**, not just closing the window) and open it again.
