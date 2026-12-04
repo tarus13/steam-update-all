@@ -292,9 +292,9 @@ describe("interface structure", () => {
 
 // ---- the button --------------------------------------------------------------------------
 
-function button({ gamepad = true, store = fakeStore(), headerClass = "hdrCls" } = {}) {
+function button({ gamepad = true, store = fakeStore(), headerClass = "hdrCls", pages = [] } = {}) {
   vi.useFakeTimers();
-  const ctx = sharedContext({ store });
+  const ctx = sharedContext({ store, pages });
   const parts = { Component: FakeComponent, Button: DialogButton, sample: SAMPLE, headerClass };
   const api = N.steamApi(ctx.win);
   const Button = N.makeButtonClass(api, parts);
@@ -307,7 +307,7 @@ const buttonProps = (tree) => tree.props.children[0].props;
 
 describe("the Big Picture button", () => {
   it("draws nothing on the desktop", () => {
-    expect(button({ gamepad: false }).b.render()).toBeNull();
+    expect(button({ gamepad: false, store: fakeStore(waiting(1, 2)) }).b.render()).toBeNull();
   });
 
   it("is a Steam DialogButton in a right-aligned row, looking like Clear All", () => {
@@ -328,8 +328,24 @@ describe("the Big Picture button", () => {
     expect(btn.props.children).toBe("Update All (2)");
   });
 
-  it("works without the heading class", () => {
-    const { b } = button({ headerClass: null });
+  it("is only there when updates are waiting, like Clear All", () => {
+    const store = fakeStore();
+    const { b } = button({ store });
+    expect(b.render()).toBeNull();
+    store.transfers = waiting(1);
+    expect(buttonProps(b.render()).children).toBe("Update All (1)");
+    store.transfers = [];
+    expect(b.render()).toBeNull();
+  });
+
+  it("looks for Clear All's look later if it wasn't on screen when hooking", () => {
+    const page = downloadsPage({ headerClass: "laterCls" });
+    const { b } = button({ headerClass: null, store: fakeStore(waiting(1)), pages: [null, page] });
+    expect(buttonProps(b.render()).className).toBe("laterCls");
+  });
+
+  it("works without Clear All's look anywhere", () => {
+    const { b } = button({ headerClass: null, store: fakeStore(waiting(1)), pages: [downloadsPage({ clearAll: false })] });
     expect("className" in buttonProps(b.render())).toBe(false);
   });
 
@@ -342,6 +358,8 @@ describe("the Big Picture button", () => {
     expect(b.updates).toBe(before + 1);
     expect(ctx.calls).toEqual([[11, "4242"], [12, "4242"]]);
     expect(buttonProps(b.render()).children).toBe("Started 2 updates");
+    store.transfers = [];
+    expect(buttonProps(b.render()).children).toBe("Started 2 updates"); // stays while "Started"
     store.transfers = waiting(13);
     vi.advanceTimersByTime(2499);
     expect(buttonProps(b.render()).children).toBe("Started 2 updates");
@@ -352,11 +370,14 @@ describe("the Big Picture button", () => {
     b.componentWillUnmount();
   });
 
-  it("does nothing when pressed with nothing waiting", () => {
-    const { b, ctx } = button();
+  it("ignores a press that arrives after the list emptied", () => {
+    const store = fakeStore(waiting(1));
+    const { b, ctx } = button({ store });
     b.componentDidMount();
+    const press = buttonProps(b.render()).onClick;
+    store.transfers = [];
     const updates = b.updates;
-    buttonProps(b.render()).onClick();
+    press();
     expect(ctx.calls).toEqual([]);
     expect(b.updates).toBe(updates);
     b.componentWillUnmount();

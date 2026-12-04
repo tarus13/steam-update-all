@@ -249,14 +249,16 @@ const HKNative = (() => {
         // Big Picture only: the desktop keeps its own button (update-all.js).
         if (!inGamepadUI(this)) return null;
         const n = readStore(api.store).ids.length;
+        // Like "Clear All": only there when there is something to do (or just done).
+        if (n === 0 && !this.hkBusy) return null;
         const props = {
           onClick: guarded(() => this.hkClick()),
-          // Always Steam's normal button look (like "Clear All"); pressing it with nothing
-          // waiting simply does nothing.
           disabled: false,
           style: BUTTON_STYLE,
           children: this.hkBusy || label(n),
         };
+        // Borrow Clear All's look; if no Clear All was on screen when hooking, look again now.
+        if (!parts.headerClass) parts.headerClass = findHeaderClass(api);
         if (parts.headerClass) props.className = parts.headerClass;
         const button = el(parts.Button, props, "button");
         return el("div", { className: ROW_CLASS, style: ROW_STYLE, children: [button] }, null);
@@ -283,6 +285,16 @@ const HKNative = (() => {
     return () => {
       if (wrapper.render === hooked) wrapper.render = original;
     };
+  }
+
+  /** Clear All's extra class from any open Steam window, or null. */
+  function findHeaderClass(api) {
+    for (const popup of Array.from(api.popups.GetPopups())) {
+      const doc = popup && popup.window && popup.window.document;
+      const found = doc ? headerButtonClass(doc) : null;
+      if (found) return found;
+    }
+    return null;
   }
 
   /** Steam's objects in the background context, or null if something is missing. */
@@ -367,6 +379,7 @@ const HKNative = (() => {
     sampleElement,
     findParts,
     headerButtonClass,
+    findHeaderClass,
     elementMaker,
     inGamepadUI,
     ROW_STYLE,
