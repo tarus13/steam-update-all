@@ -1,14 +1,8 @@
-Adds an **Update All** button to Steam's Downloads page.
-
-**New in 1.2:** ready for Linux packages (an app-menu entry that turns it on or off with a
-desktop dialog; a copy installed by a package is used as it is). The Arch User Repository
-package `steam-update-all-bin` is coming.
-
-**1.1:** the button works in Big Picture (controller and keyboard; shown only when updates
-are waiting). On Windows it is listed in Installed apps. The helper puts Steam's debug-port
-file back if a Steam update removes it.
+Adds an **Update All** button to Steam's Downloads page, in the desktop window and in Big
+Picture (works with a controller; shown only when updates are waiting).
 
 - **Windows:** download `steam-update-all-{{version}}-windows.exe`, run it and click **Yes**.
+  Uninstall from **Settings > Apps > Installed apps**.
 - **Linux:** download `steam-update-all-{{version}}-linux`, then run
   `chmod +x steam-update-all-{{version}}-linux && ./steam-update-all-{{version}}-linux install`
 
