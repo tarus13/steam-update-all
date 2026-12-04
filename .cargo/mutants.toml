@@ -2,8 +2,9 @@
 # Not mutated here, with the reason:
 #  - *_windows.rs: not compiled on Linux; mutated by the Windows CI job instead.
 #  - ui_windows.rs: Windows dialog boxes; can't be driven by automated tests, checked by hand.
+#  - build.rs: only does anything on Windows (embeds version info); CI checks the result.
 #  - run_service: the endless service loop; its parts (injector::run, Injector::tick) are
 #    mutation-tested directly.
-exclude_globs = ["src/*_windows.rs"]
+exclude_globs = ["src/*_windows.rs", "build.rs"]
 exclude_re = ["run_service"]
 timeout_multiplier = 3.0

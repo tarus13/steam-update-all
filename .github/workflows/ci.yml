@@ -80,6 +80,14 @@ jobs:
         run: python tools/crap.py --lcov reports/rust.lcov src
       - name: Release build
         run: cargo build --release
+      - name: Windows version information is embedded
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $v = (Get-Item target/release/steam-update-all.exe).VersionInfo
+          $v | Format-List ProductName, FileDescription, ProductVersion, FileVersion, OriginalFilename, LegalCopyright
+          $want = (Select-String -Path Cargo.toml -Pattern '^version = "(.+)"' | Select-Object -First 1).Matches[0].Groups[1].Value
+          if ($v.ProductName -ne 'Steam Update All' -or $v.FileDescription -ne 'Steam Update All' -or $v.ProductVersion -ne $want) { throw "version info missing or wrong" }
       - uses: actions/upload-artifact@v4
         with:
           name: steam-update-all-${{ runner.os }}
