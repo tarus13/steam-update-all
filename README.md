@@ -31,6 +31,19 @@ find nothing.
 - **Valve's rules are Valve's.** This changes Steam's interface, not any game. Use at your own
   discretion.
 
+## What install changes
+
+- Copies the program to your user's app folder and starts it at login (Linux: a systemd user
+  service; Windows: your user's Startup list).
+- Creates Steam's debug-port file (`.cef-enable-remote-debugging`) in the Steam folder, unless
+  it is already there.
+
+Uninstall removes all of that. Nothing is changed for other users or outside these places.
+
+## Code signing policy
+
+See [Code signing policy](CODE_SIGNING_POLICY.md).
+
 ## Development
 
 Run `tools/check.sh` to run all of the checks below. CI runs them on Linux and Windows, and
