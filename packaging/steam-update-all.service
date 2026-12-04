@@ -7,6 +7,8 @@ PartOf=graphical-session.target
 ExecStart="/usr/bin/steam-update-all" run
 Restart=on-failure
 RestartSec=3
+SuccessExitStatus=75
+RestartForceExitStatus=75
 Nice=10
 
 [Install]

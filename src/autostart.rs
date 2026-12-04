@@ -52,6 +52,8 @@ pub fn systemd_unit(exe: &Path) -> String {
          ExecStart=\"{}\" run\n\
          Restart=on-failure\n\
          RestartSec=3\n\
+         SuccessExitStatus=75\n\
+         RestartForceExitStatus=75\n\
          Nice=10\n\
          \n\
          [Install]\n\

@@ -20,6 +20,9 @@ fn systemd_unit_runs_the_helper_in_the_graphical_session() {
     assert!(unit.contains("WantedBy=graphical-session.target"));
     assert!(unit.contains("PartOf=graphical-session.target"));
     assert!(unit.contains("Restart=on-failure"));
+    // Exit code 75 (an upgrade replaced the program) is a planned restart, not a failure.
+    assert!(unit.contains("\nSuccessExitStatus=75\n"));
+    assert!(unit.contains("\nRestartForceExitStatus=75\n"));
     assert!(unit.starts_with("[Unit]\n"));
 }
 
