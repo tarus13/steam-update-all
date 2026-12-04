@@ -3,15 +3,25 @@
 
 use std::io::IsTerminal;
 use std::process::{Command, ExitCode, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use steam_update_all::cli::{self, Choice, Command as Cmd};
 use steam_update_all::dialogs::{self, Tool};
 use steam_update_all::paths::{self, CURRENT_OS, Env};
 
-/// A dialog tool when started without a terminal (from the app menu), else None.
+/// Dialogs are only for a start with no arguments (the app menu entry); explicit commands
+/// always print, so scripts never get pop-ups.
+static DIALOGS_ALLOWED: AtomicBool = AtomicBool::new(false);
+
+pub fn allow_dialogs() {
+    DIALOGS_ALLOWED.store(true, Ordering::Relaxed);
+}
+
+/// A dialog tool when started from the app menu (no arguments, no terminal), else None.
 /// `STEAM_UPDATE_ALL_NO_DIALOGS` turns dialogs off (scripts, tests).
 fn gui() -> Option<Tool> {
-    if std::env::var_os("STEAM_UPDATE_ALL_NO_DIALOGS").is_some()
+    if !DIALOGS_ALLOWED.load(Ordering::Relaxed)
+        || std::env::var_os("STEAM_UPDATE_ALL_NO_DIALOGS").is_some()
         || std::io::stdin().is_terminal()
         || std::io::stdout().is_terminal()
     {

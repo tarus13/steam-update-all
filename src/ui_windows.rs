@@ -65,3 +65,6 @@ pub fn choose_interactive() -> Choice {
         Choice::Declined
     }
 }
+
+/// Windows always uses dialogs (the program has no console window).
+pub fn allow_dialogs() {}

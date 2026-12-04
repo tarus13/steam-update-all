@@ -263,3 +263,77 @@ fn status_uses_the_given_debug_port() {
     assert!(stdout(&o).contains("Steam reachable:     yes"));
     assert!(stdout(&o).contains("Steam main windows:  1"));
 }
+
+/// Explicit commands never open desktop dialogs, even without a terminal (scripts):
+/// a fake kdialog first on PATH records any attempt.
+#[cfg(unix)]
+#[test]
+fn explicit_commands_print_instead_of_opening_dialogs() {
+    if !safe_machine() {
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let bin = home.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let log = home.path().join("dialogs.log");
+    let fake = bin.join("kdialog");
+    std::fs::write(&fake, "#!/bin/sh\necho \"$@\" >> \"$FAKE_LOG\"\n").unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    for args in [&["--version"][..], &["status"], &["help"]] {
+        let o = command()
+            .env_remove("STEAM_UPDATE_ALL_NO_DIALOGS")
+            .args(args)
+            .env("HOME", home.path())
+            .env("PATH", &bin)
+            .env("FAKE_LOG", &log)
+            .env("STEAM_UPDATE_ALL_PORT", closed_port().to_string())
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{args:?}: {}", stderr(&o));
+        assert!(!stdout(&o).is_empty(), "{args:?} printed nothing");
+    }
+    assert!(
+        !log.exists(),
+        "a dialog was opened: {:?}",
+        std::fs::read_to_string(&log)
+    );
+}
+
+/// Started with no arguments and no terminal (the app menu): asks with a dialog.
+#[cfg(unix)]
+#[test]
+fn menu_start_asks_with_a_dialog() {
+    if !safe_machine() {
+        return;
+    }
+    use std::os::unix::fs::PermissionsExt;
+    let home = tempfile::tempdir().unwrap();
+    let bin = home.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let log = home.path().join("dialogs.log");
+    // Answers "No" to the question.
+    let fake = bin.join("kdialog");
+    std::fs::write(&fake, "#!/bin/sh\necho \"$@\" >> \"$FAKE_LOG\"\nexit 1\n").unwrap();
+    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let o = command()
+        .env_remove("STEAM_UPDATE_ALL_NO_DIALOGS")
+        .env("HOME", home.path())
+        .env("PATH", &bin)
+        .env("FAKE_LOG", &log)
+        .env("STEAM_UPDATE_ALL_PORT", closed_port().to_string())
+        .output()
+        .unwrap();
+    assert!(o.status.success());
+    let asked = std::fs::read_to_string(&log).unwrap();
+    assert!(
+        asked.contains("--yesno Add an \"Update All\" button"),
+        "{asked}"
+    );
+    assert_eq!(
+        asked.matches("--title").count(),
+        1,
+        "said No: nothing else happens"
+    );
+    assert!(!asked.contains("--msgbox") && !asked.contains("--error"));
+}

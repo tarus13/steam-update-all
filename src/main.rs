@@ -24,11 +24,14 @@ fn main() -> ExitCode {
         Command::Help => ui::show(cli::HELP),
         Command::Version => ui::show(env!("CARGO_PKG_VERSION")),
         Command::Install | Command::Uninstall | Command::Status => execute(command),
-        Command::Interactive => match ui::choose_interactive() {
-            Choice::Run(c) => execute(c),
-            Choice::Declined => ExitCode::SUCCESS,
-            Choice::NotInteractive => ui::show(cli::HELP),
-        },
+        Command::Interactive => {
+            ui::allow_dialogs();
+            match ui::choose_interactive() {
+                Choice::Run(c) => execute(c),
+                Choice::Declined => ExitCode::SUCCESS,
+                Choice::NotInteractive => ui::show(cli::HELP),
+            }
+        }
     }
 }
 
