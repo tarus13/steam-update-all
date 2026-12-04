@@ -1,0 +1,22 @@
+pkgbase = steam-update-all-bin
+	pkgdesc = Adds an "Update All" button to the Steam client's Downloads page (desktop and Big Picture)
+	pkgver = 1.2
+	pkgrel = 1
+	url = https://github.com/tarus13/steam-update-all
+	install = steam-update-all.install
+	arch = x86_64
+	license = MIT
+	optdepends = kdialog: setup dialogs on KDE Plasma
+	optdepends = zenity: setup dialogs on other desktops
+	provides = steam-update-all
+	conflicts = steam-update-all
+	source = steam-update-all-1.2::https://github.com/tarus13/steam-update-all/releases/download/v1.2/steam-update-all
+	source = steam-update-all-1.2.service::https://github.com/tarus13/steam-update-all/releases/download/v1.2/steam-update-all.service
+	source = steam-update-all-1.2.desktop::https://github.com/tarus13/steam-update-all/releases/download/v1.2/steam-update-all.desktop
+	source = LICENSE-1.2::https://github.com/tarus13/steam-update-all/releases/download/v1.2/LICENSE
+	sha256sums = 267facbe7873aaedbf3ad3ef125d148df233f7218708329d140841616fcbbfe5
+	sha256sums = 33bf4a205d2e185a2de42e2464f8bc02dca682f279923fc7fe7f680f1195fab7
+	sha256sums = 0259f17596a887dcbf070a2d4ff8cdaf27d6220c3b6491b80343f653fee4596b
+	sha256sums = acecb5deea3f3271190523d7f2336fb0265b65345fc80b56ca4f208b514f4496
+
+pkgname = steam-update-all-bin
