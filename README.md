@@ -33,8 +33,9 @@ find nothing.
 ## Safety
 
 - **Your account is never touched.** The button only reads the download list, starts waiting
-  updates, and looks up the "Up Next" label in your language. A test fails the build if it uses
-  anything else.
+  updates, and looks up the "Up Next" label in your language. Every new version is checked
+  automatically before it can be published, and it is blocked if its code uses any other part
+  of Steam.
 - **Local only.** The program talks to Steam on your computer through Steam's debug port (the
   one Decky Loader and Millennium use), and to nothing else. While that port is open, other
   programs on your computer could also control Steam. Uninstall closes the port unless it was
