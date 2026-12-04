@@ -63,3 +63,20 @@ impl Upkeep {
         }
     }
 }
+
+/// Exit code that tells the service manager to start the program again (systemd's
+/// `Restart=on-failure`), used after an upgrade replaced the program file.
+pub const RESTART_EXIT: u8 = 75;
+
+/// Linux shows a running program whose file was replaced (a package or Homebrew upgrade) as
+/// "<path> (deleted)".
+pub fn is_replaced_link(target: &str) -> bool {
+    target.ends_with(" (deleted)")
+}
+
+/// True when this running program's file has been replaced by an upgrade, so the new version
+/// should take over. Always false where this can't be told (Windows: upgrades stop the
+/// helper themselves).
+pub fn program_was_replaced() -> bool {
+    std::fs::read_link("/proc/self/exe").is_ok_and(|p| is_replaced_link(&p.to_string_lossy()))
+}

@@ -51,7 +51,7 @@ pub fn systemd_unit(exe: &Path) -> String {
          [Service]\n\
          ExecStart=\"{}\" run\n\
          Restart=on-failure\n\
-         RestartSec=10\n\
+         RestartSec=3\n\
          Nice=10\n\
          \n\
          [Install]\n\

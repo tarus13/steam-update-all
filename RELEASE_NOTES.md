@@ -8,7 +8,7 @@ Picture (works with a controller; shown only when updates are waiting).
 - **Bazzite and other Homebrew users:** `brew install tarus13/tap/steam-update-all`, then
   `steam-update-all install`
 
-**New in 1.2:** the button appears right away when Steam starts or you leave Big Picture (it used to take a few seconds).
+**New in 1.2:** the button appears right away when Steam starts or you leave Big Picture (it used to take a few seconds), and after a package or Homebrew upgrade the new version takes over by itself.
 
 **1.1:** Homebrew support (tested on Bazzite); `brew upgrade` keeps it current.
 

@@ -23,8 +23,13 @@ fn assert_no_real_steam() {
 
 /// A clean environment, keeping only what coverage measurement needs.
 fn command() -> Command {
+    command_for(std::path::Path::new(env!("CARGO_BIN_EXE_steam-update-all")))
+}
+
+/// Like [`command`], for a given copy of the program.
+fn command_for(program: &std::path::Path) -> Command {
     assert_no_real_steam();
-    let mut c = Command::new(env!("CARGO_BIN_EXE_steam-update-all"));
+    let mut c = Command::new(program);
     c.env_clear();
     c.env("STEAM_UPDATE_ALL_NO_DIALOGS", "1");
     for key in [
@@ -336,4 +341,45 @@ fn menu_start_asks_with_a_dialog() {
         "said No: nothing else happens"
     );
     assert!(!asked.contains("--msgbox") && !asked.contains("--error"));
+}
+
+/// When an upgrade replaces the running program's file, the background helper exits with the
+/// restart code so the service manager starts the new version.
+#[cfg(target_os = "linux")]
+#[test]
+fn background_helper_hands_over_after_an_upgrade() {
+    if !safe_machine() {
+        return;
+    }
+    let home = tempfile::tempdir().unwrap();
+    let copy = home.path().join("steam-update-all");
+    std::fs::copy(env!("CARGO_BIN_EXE_steam-update-all"), &copy).unwrap();
+    let mut child = command_for(&copy)
+        .arg("run")
+        .env("HOME", home.path())
+        .env("STEAM_UPDATE_ALL_PORT", closed_port().to_string())
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert!(
+        child.try_wait().unwrap().is_none(),
+        "the helper keeps running"
+    );
+    std::fs::remove_file(&copy).unwrap(); // what an upgrade does to the old file
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let status = loop {
+        if let Some(s) = child.try_wait().unwrap() {
+            break s;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the helper did not notice the upgrade"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    assert_eq!(status.code(), Some(75));
+    let mut out = String::new();
+    std::io::Read::read_to_string(&mut child.stdout.take().unwrap(), &mut out).unwrap();
+    assert!(out.contains("restarting into the new version"), "{out}");
 }

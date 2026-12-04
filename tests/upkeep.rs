@@ -95,3 +95,16 @@ fn without_a_settings_folder_it_never_does_anything() {
     let mut up = Upkeep::new(None, Duration::ZERO);
     assert_eq!(up.tick(Instant::now()), None);
 }
+
+#[test]
+fn notices_when_an_upgrade_replaced_the_program() {
+    use steam_update_all::upkeep::{RESTART_EXIT, is_replaced_link, program_was_replaced};
+    assert!(is_replaced_link("/usr/bin/steam-update-all (deleted)"));
+    assert!(!is_replaced_link("/usr/bin/steam-update-all"));
+    assert!(!is_replaced_link(
+        "/usr/bin/steam-update-all (deleted) extra"
+    ));
+    // This test program itself has not been replaced.
+    assert!(!program_was_replaced());
+    assert_eq!(RESTART_EXIT, 75);
+}

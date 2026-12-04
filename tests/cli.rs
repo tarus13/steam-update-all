@@ -620,3 +620,32 @@ fn install_from_homebrew_uses_its_stable_shortcut() {
         "Homebrew's files are left to brew uninstall"
     );
 }
+
+/// Installing a newer download replaces the installed copy (stopping the old helper first),
+/// so only one copy, the newest, is ever installed.
+#[test]
+fn installing_a_newer_version_replaces_the_older_one() {
+    let w = World::new();
+    let down = FakeSteam::down();
+    cli::install(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).unwrap();
+    assert_eq!(fs::read(w.installed()).unwrap(), b"binary");
+    fs::write(&w.download, b"newer binary").unwrap();
+    let mut runner = FakeRunner::default();
+    cli::install(&mut ctx(&w, &down, &mut runner, &w.download)).unwrap();
+    assert_eq!(fs::read(w.installed()).unwrap(), b"newer binary");
+    let folder: Vec<_> = fs::read_dir(w.installed().parent().unwrap())
+        .unwrap()
+        .collect();
+    assert_eq!(folder.len(), 1, "no second copy left behind");
+    assert_eq!(
+        runner.calls[0],
+        "systemctl --user stop steam-update-all.service"
+    );
+    assert!(
+        runner
+            .calls
+            .last()
+            .unwrap()
+            .ends_with("restart steam-update-all.service")
+    );
+}

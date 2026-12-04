@@ -84,15 +84,18 @@ fn run_service() -> ExitCode {
         paths::config_dir(CURRENT_OS, &Env::from_system()),
         upkeep::EVERY,
     );
+    // Runs until a package or Homebrew upgrade replaces this program, then exits so the
+    // service manager starts the new version.
     injector::run(
         &devtools,
         &mut injector,
         |now| upkeep.tick(now),
         std::thread::sleep,
-        || true,
+        || !upkeep::program_was_replaced(),
         |line| println!("{line}"),
     );
-    ExitCode::SUCCESS
+    println!("the program was updated; restarting into the new version");
+    ExitCode::from(upkeep::RESTART_EXIT)
 }
 
 // The dialogs (Windows) / terminal output (elsewhere) live in their own files.
