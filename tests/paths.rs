@@ -207,3 +207,64 @@ fn package_copies_live_under_usr() {
     assert!(!is_system_copy(Path::new("/usrx/bin/steam-update-all")));
     assert!(!is_system_copy(Path::new("usr/bin/steam-update-all")));
 }
+
+#[test]
+fn homebrew_copies_run_from_the_stable_opt_shortcut() {
+    let cellar =
+        Path::new("/home/linuxbrew/.linuxbrew/Cellar/steam-update-all/1.1/bin/steam-update-all");
+    let opt = PathBuf::from("/home/linuxbrew/.linuxbrew/opt/steam-update-all/bin/steam-update-all");
+    assert_eq!(brew_stable_path(cellar), Some(opt.clone()));
+    assert_eq!(managed_run_path(cellar), Some(opt));
+    // Not a Cellar program: wrong shape, no "bin", or no Cellar at all.
+    assert_eq!(
+        brew_stable_path(Path::new("/x/Cellar/name/1.0/steam-update-all")),
+        None
+    );
+    assert_eq!(
+        brew_stable_path(Path::new("/x/Cellar/name/1.0/sbin/steam-update-all")),
+        None
+    );
+    assert_eq!(
+        brew_stable_path(Path::new("/x/Cellar/name/1.0/bin/sub/steam-update-all")),
+        None
+    );
+    assert_eq!(
+        brew_stable_path(Path::new(
+            "/home/u/.local/share/steam-update-all/steam-update-all"
+        )),
+        None
+    );
+    // A package's copy runs where it is; a plain download is not managed.
+    let usr = Path::new("/usr/bin/steam-update-all");
+    assert_eq!(managed_run_path(usr), Some(usr.to_path_buf()));
+    assert_eq!(
+        managed_run_path(Path::new("/home/u/Downloads/steam-update-all-1.0-linux")),
+        None
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn managed_copies_include_homebrews_opt_shortcut() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("Cellar/steam-update-all/1.1/bin");
+    std::fs::create_dir_all(&real).unwrap();
+    std::fs::write(real.join("steam-update-all"), b"x").unwrap();
+    std::fs::create_dir_all(dir.path().join("opt")).unwrap();
+    std::os::unix::fs::symlink(
+        dir.path().join("Cellar/steam-update-all/1.1"),
+        dir.path().join("opt/steam-update-all"),
+    )
+    .unwrap();
+    let shortcut = dir.path().join("opt/steam-update-all/bin/steam-update-all");
+    assert!(
+        is_managed_copy(&shortcut),
+        "the opt shortcut resolves into the Cellar"
+    );
+    assert!(is_managed_copy(&real.join("steam-update-all")));
+    assert!(is_managed_copy(Path::new("/usr/bin/steam-update-all")));
+    let plain = dir.path().join("steam-update-all");
+    std::fs::write(&plain, b"x").unwrap();
+    assert!(!is_managed_copy(&plain));
+    assert!(!is_managed_copy(&dir.path().join("missing")));
+}

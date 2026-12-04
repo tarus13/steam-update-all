@@ -130,6 +130,42 @@ pub fn is_system_copy(exe: &Path) -> bool {
     exe.starts_with("/usr")
 }
 
+/// Homebrew keeps each version in `<prefix>/Cellar/<name>/<version>/bin/<file>` and a
+/// version-independent shortcut at `<prefix>/opt/<name>/bin/<file>`. For a program inside the
+/// Cellar, returns that stable shortcut (so `brew upgrade` needs nothing else).
+pub fn brew_stable_path(exe: &Path) -> Option<PathBuf> {
+    let parts: Vec<_> = exe.components().collect();
+    let cellar = parts.iter().position(|c| c.as_os_str() == "Cellar")?;
+    if parts.len() != cellar + 5 || parts[cellar + 3].as_os_str() != "bin" {
+        return None;
+    }
+    let prefix: PathBuf = parts[..cellar].iter().collect();
+    Some(
+        prefix
+            .join("opt")
+            .join(parts[cellar + 1])
+            .join("bin")
+            .join(parts[cellar + 4]),
+    )
+}
+
+/// Where to run a copy that a package manager looks after (a Linux package, or Homebrew),
+/// or None for a plain download that `install` should copy into the user's folder.
+pub fn managed_run_path(exe: &Path) -> Option<PathBuf> {
+    if is_system_copy(exe) {
+        Some(exe.to_path_buf())
+    } else {
+        brew_stable_path(exe)
+    }
+}
+
+/// True for a copy a package manager owns, which install/uninstall must never copy over or
+/// delete: a Linux package's copy, or a Homebrew copy (also via its `opt` shortcut).
+pub fn is_managed_copy(exe: &Path) -> bool {
+    managed_run_path(exe).is_some()
+        || std::fs::canonicalize(exe).is_ok_and(|real| brew_stable_path(&real).is_some())
+}
+
 pub fn exe_name(os: Os) -> &'static str {
     match os {
         Os::Linux => "steam-update-all",

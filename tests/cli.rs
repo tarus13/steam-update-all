@@ -587,3 +587,35 @@ fn dialog_questions() {
         "Steam Update All is installed.\n\nUninstall it?"
     );
 }
+
+/// Homebrew: run from its stable opt shortcut, keep our own service file pointing there,
+/// never copy or delete Homebrew's files.
+#[test]
+fn install_from_homebrew_uses_its_stable_shortcut() {
+    let w = World::new();
+    let down = FakeSteam::down();
+    // An earlier plain install, to be replaced.
+    cli::install(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).unwrap();
+    assert!(w.installed().exists());
+    let cellar = PathBuf::from(
+        "/home/linuxbrew/.linuxbrew/Cellar/steam-update-all/1.1/bin/steam-update-all",
+    );
+    let opt = PathBuf::from("/home/linuxbrew/.linuxbrew/opt/steam-update-all/bin/steam-update-all");
+    let mut runner = FakeRunner::default();
+    cli::install(&mut ctx(&w, &down, &mut runner, &cellar)).unwrap();
+    assert!(!w.installed().exists(), "the home-folder copy is replaced");
+    assert_eq!(
+        state::load(&w.config()).unwrap().unwrap().installed_exe,
+        opt
+    );
+    let unit =
+        fs::read_to_string(w.home.join(".config/systemd/user/steam-update-all.service")).unwrap();
+    assert!(unit.contains(&format!("ExecStart=\"{}\" run", opt.display())));
+    let out = cli::uninstall(&mut ctx(&w, &down, &mut FakeRunner::default(), &cellar)).unwrap();
+    assert_eq!(out[0], "Steam Update All is uninstalled.");
+    assert_eq!(
+        cli::remove_installed_copy(Os::Linux, &w.download, &opt).unwrap(),
+        None,
+        "Homebrew's files are left to brew uninstall"
+    );
+}

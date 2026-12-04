@@ -124,15 +124,17 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Puts the program where it runs from and returns that path. A copy installed by a Linux
-/// package stays where it is (and replaces an earlier copy in the home folder); otherwise
-/// the running program is copied into the user's program folder.
+/// Puts the program where it runs from and returns that path. A copy installed by a package
+/// manager (a Linux package, or Homebrew via its stable `opt` shortcut) stays where it is and
+/// replaces an earlier copy in the home folder; otherwise the running program is copied into
+/// the user's program folder.
 fn place_program<D: DevTools, R: Runner>(
     ctx: &Context<D, R>,
     previous: Option<&State>,
 ) -> Result<PathBuf, CommandError> {
-    if ctx.os == Os::Linux && paths::is_system_copy(&ctx.current_exe) {
-        let exe = ctx.current_exe.clone();
+    if ctx.os == Os::Linux
+        && let Some(exe) = paths::managed_run_path(&ctx.current_exe)
+    {
         if let Some(old) = previous.map(|p| &p.installed_exe)
             && *old != exe
         {
@@ -220,8 +222,8 @@ fn undo_flag(saved: Option<&State>) -> io::Result<Option<String>> {
 
 /// Deletes the installed copy of the helper (unless it is the program running right now).
 pub fn remove_installed_copy(os: Os, current_exe: &Path, exe: &Path) -> io::Result<Option<String>> {
-    // A package's copy belongs to the package manager (pamac/pacman removes it).
-    if paths::is_system_copy(exe) {
+    // A package manager's copy (pacman/pamac, Homebrew) is removed by that package manager.
+    if paths::is_managed_copy(exe) {
         return Ok(None);
     }
     // Windows can't delete the running program (Linux can): move it out of the way instead.
