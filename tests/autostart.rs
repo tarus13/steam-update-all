@@ -177,6 +177,10 @@ fn windows_autostart_is_refused_on_other_systems() {
     assert!(!is_installed(Os::Windows, &env));
 }
 
+/// The Windows tests below share the real per-user registry, so they take turns.
+#[cfg(windows)]
+static REGISTRY: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// Writes the real per-user Run key, so only on throwaway CI machines.
 #[cfg(windows)]
 #[test]
@@ -184,6 +188,7 @@ fn windows_run_key_round_trip() {
     if std::env::var_os("STEAM_UPDATE_ALL_CI").is_none() {
         return;
     }
+    let _turn = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
     use winreg::RegKey;
     use winreg::enums::HKEY_CURRENT_USER;
     let env = Env::default();
@@ -270,6 +275,7 @@ fn windows_installed_apps_entry_round_trip() {
     if std::env::var_os("STEAM_UPDATE_ALL_CI").is_none() {
         return;
     }
+    let _turn = REGISTRY.lock().unwrap_or_else(|e| e.into_inner());
     use winreg::RegKey;
     use winreg::enums::HKEY_CURRENT_USER;
     let dir = tempfile::tempdir().unwrap();
