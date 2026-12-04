@@ -10,6 +10,7 @@ fn main() {
             .set("InternalName", "steam-update-all")
             .set("OriginalFilename", "steam-update-all.exe")
             .set("LegalCopyright", "Copyright (c) 2026 tarus13. MIT License.");
-        res.compile().expect("embedding the Windows version information failed");
+        res.compile()
+            .expect("embedding the Windows version information failed");
     }
 }
