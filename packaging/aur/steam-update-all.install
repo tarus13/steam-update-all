@@ -4,8 +4,8 @@ post_install() {
 }
 
 post_upgrade() {
-  echo "==> Steam Update All was upgraded; it picks up the new version at your next login"
-  echo "    (or now: systemctl --user restart steam-update-all.service)."
+  echo "==> Steam Update All was upgraded; the running helper switches to the new version"
+  echo "    by itself within a few seconds."
 }
 
 pre_remove() {
