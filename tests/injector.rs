@@ -14,8 +14,8 @@ fn injector() -> Injector {
 
 #[test]
 fn intervals() {
-    assert_eq!(POLL_STEAM_UP, Duration::from_secs(5));
-    assert_eq!(POLL_STEAM_DOWN, Duration::from_secs(15));
+    assert_eq!(POLL_STEAM_UP, Duration::from_secs(1));
+    assert_eq!(POLL_STEAM_DOWN, Duration::from_secs(2));
     assert_eq!(RECHECK, Duration::from_secs(60));
     let up = Tick {
         steam_up: true,

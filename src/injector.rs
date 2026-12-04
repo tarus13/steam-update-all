@@ -7,10 +7,12 @@ use std::time::{Duration, Instant};
 use crate::devtools::DevTools;
 use crate::targets::{Kind, of_kind};
 
-/// How often to look again while Steam is running.
-pub const POLL_STEAM_UP: Duration = Duration::from_secs(5);
-/// How often to look again while Steam is closed.
-pub const POLL_STEAM_DOWN: Duration = Duration::from_secs(15);
+/// How often to look again while Steam is running. Short, so a newly opened Steam window
+/// (Steam starting, or leaving Big Picture) gets the button before its Downloads page shows.
+/// Each look is one small local request.
+pub const POLL_STEAM_UP: Duration = Duration::from_secs(1);
+/// How often to look again while Steam is closed (so a freshly started Steam is noticed fast).
+pub const POLL_STEAM_DOWN: Duration = Duration::from_secs(2);
 /// How often to re-check a window that already has the button.
 pub const RECHECK: Duration = Duration::from_secs(60);
 
