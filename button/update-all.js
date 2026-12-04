@@ -5,10 +5,15 @@
  * "Up Next" section of the Downloads page. Clicking it starts every waiting update, exactly
  * like pressing each game's own download button.
  *
+ * It reads Steam's own downloads store (the data the Downloads page itself is drawn from),
+ * so it always counts what the page shows, for whichever device the page is showing.
+ *
  * Safety rule (enforced by tests/steam-api-allowlist.test.js): this file may only use
- *   SteamClient.Downloads.RegisterForDownloadItems   (read the download list)
- *   SteamClient.Downloads.ResumeAppUpdate            (start one update)
- *   LocalizationManager.LocalizeString               (find "Up Next" in the user's language)
+ *   downloadsStore.AllTransfers                    (read the download list)
+ *   downloadsStore.CurrentViewingRemoteClientID    (which device the page shows)
+ *   downloadsStore.RegisterForDownloadItemsUpdate  (be told when the list changes)
+ *   SteamClient.Downloads.ResumeAppUpdate          (start one update)
+ *   LocalizationManager.LocalizeString             (find "Up Next" in the user's language)
  * Nothing that touches the account, store, friends, settings or the network.
  */
 const HKUpdateAll = (() => {
@@ -18,15 +23,25 @@ const HKUpdateAll = (() => {
   const FALLBACK_HEADING = "Up Next";
   const BLUE = "linear-gradient(to right, #47bfff 5%, #1a44c2 60%)";
   const STARTED_MS = 2500;
+  const REFRESH_MS = 2000;
 
-  /** App ids that are waiting: on this computer, not finished, not already downloading. */
-  function pendingAppIds(items) {
-    if (!Array.isArray(items)) return [];
-    return items
-      .filter((group) => group && String(group.remote_client_id) === LOCAL_CLIENT)
-      .flatMap((group) => (Array.isArray(group.item_data) ? group.item_data : []))
-      .filter((d) => d && !d.completed && !d.active)
-      .map((d) => d.appid);
+  /** App ids that are waiting: not finished and not already downloading. */
+  function waitingAppIds(transfers) {
+    if (!Array.isArray(transfers)) return [];
+    return transfers.filter((d) => d && !d.completed && !d.active).map((d) => d.appid);
+  }
+
+  /** What the Downloads page currently shows: the waiting updates and the device's id. */
+  function readStore(store) {
+    try {
+      const client = store.CurrentViewingRemoteClientID;
+      return {
+        ids: waitingAppIds(store.AllTransfers),
+        client: client === undefined || client === null ? LOCAL_CLIENT : String(client),
+      };
+    } catch (_) {
+      return { ids: [], client: LOCAL_CLIENT };
+    }
   }
 
   /** The "Up Next" heading text in the user's Steam language. */
@@ -68,10 +83,15 @@ const HKUpdateAll = (() => {
     return `Started ${n} update${plural(n)}`;
   }
 
-  /** Show `n` waiting updates on the button (blue and enabled when n > 0). */
+  /**
+   * Show `n` waiting updates on the button (blue and enabled when n > 0).
+   * Only touches the text when it changes: rewriting it is a page change, and page changes
+   * make the button check the page again.
+   */
   function renderState(btn, n) {
     if (btn.dataset.busy) return;
-    btn.textContent = label(n);
+    const text = label(n);
+    if (btn.textContent !== text) btn.textContent = text;
     btn.title = tooltip(n);
     btn.disabled = n === 0;
     btn.style.opacity = n > 0 ? "1" : "0.5";
@@ -84,9 +104,9 @@ const HKUpdateAll = (() => {
     }
   }
 
-  /** Ask Steam to start each update. Returns how many were started. */
-  function startAll(downloads, ids) {
-    for (const id of ids) downloads.ResumeAppUpdate(id, LOCAL_CLIENT);
+  /** Ask Steam to start each update on device `client`. Returns how many were started. */
+  function startAll(downloads, ids, client) {
+    for (const id of ids) downloads.ResumeAppUpdate(id, client);
     return ids.length;
   }
 
@@ -105,47 +125,64 @@ const HKUpdateAll = (() => {
     return row;
   }
 
+  function refresh(state) {
+    const btn = state.doc.querySelector(`#${ROW_ID} button`);
+    // Stryker disable next-line ConditionalExpression: equivalent mutant; off the Downloads
+    // page every caller is guarded, so the error from a missing button is ignored either way.
+    if (btn) renderState(btn, readStore(state.store).ids.length);
+  }
+
   /**
-   * Make sure the button sits directly above the Up Next panel.
+   * Make sure the button sits directly above the Up Next panel and shows the current count.
    * Returns "absent" (not on the Downloads page), "present" or "added".
    */
   function ensureButton(state) {
     const panel = findUpNextPanel(state.doc, state.heading);
     if (!panel) return "absent";
     const existing = state.doc.getElementById(ROW_ID);
-    if (existing && existing.nextElementSibling === panel) return "present";
+    if (existing && existing.nextElementSibling === panel) {
+      refresh(state);
+      return "present";
+    }
     if (existing) existing.remove();
     const row = createRow(state.doc, (btn) => onClick(state, btn));
     panel.parentElement.insertBefore(row, panel);
-    renderState(row.firstChild, state.pending.length);
+    refresh(state);
     return "added";
   }
 
   function onClick(state, btn) {
-    const ids = state.pending;
+    const { ids, client } = readStore(state.store);
     if (ids.length === 0) return;
-    const started = startAll(state.downloads, ids);
+    const started = startAll(state.downloads, ids, client);
     btn.dataset.busy = "1";
     btn.textContent = startedLabel(started);
     btn.disabled = true;
     state.win.setTimeout(() => {
       delete btn.dataset.busy;
-      renderState(btn, state.pending.length);
+      refresh(state);
     }, STARTED_MS);
   }
 
-  function refresh(state) {
-    const btn = state.doc.querySelector(`#${ROW_ID} button`);
-    if (btn) renderState(btn, state.pending.length);
-  }
-
+  /** Steam's downloads store and the call that starts an update, or null if missing. */
   function steamApi(win) {
     const host = win.opener && win.opener.SteamClient ? win.opener : win;
     const downloads = host.SteamClient && host.SteamClient.Downloads;
-    if (!downloads) return null;
-    if (typeof downloads.ResumeAppUpdate !== "function") return null;
-    if (typeof downloads.RegisterForDownloadItems !== "function") return null;
-    return { downloads, localization: host.LocalizationManager };
+    const store = host.downloadsStore;
+    if (!downloads || typeof downloads.ResumeAppUpdate !== "function") return null;
+    if (!store || !("AllTransfers" in store)) return null;
+    return { downloads, store, localization: host.LocalizationManager };
+  }
+
+  /** Never let an error escape into Steam: it would stop Steam's own listeners being told. */
+  function guarded(fn) {
+    return () => {
+      try {
+        fn();
+      } catch (_) {
+        // ignore: the next refresh will try again
+      }
+    };
   }
 
   /**
@@ -175,31 +212,39 @@ const HKUpdateAll = (() => {
       win,
       doc: win.document,
       downloads: api.downloads,
+      store: api.store,
       heading: upNextHeading(api.localization),
-      pending: [],
     };
     const me = { v: version };
     win.__hkUpdateAll = me;
 
-    const handle = api.downloads.RegisterForDownloadItems((_paused, items) => {
-      state.pending = pendingAppIds(items);
-      refresh(state);
-    });
+    const update = guarded(() => refresh(state));
+    const subscription =
+      typeof api.store.RegisterForDownloadItemsUpdate === "function"
+        ? api.store.RegisterForDownloadItemsUpdate(update)
+        : null;
+    const timer = win.setInterval(update, REFRESH_MS);
 
     let queued = false;
-    const observer = new win.MutationObserver(() => {
+    const observer = new win.MutationObserver((mutations) => {
+      // Changes inside the button itself (its label) are not a reason to look again.
+      const row = win.document.getElementById(ROW_ID);
+      if (row && mutations.every((m) => row.contains(m.target))) return;
       if (queued) return;
       queued = true;
-      win.requestAnimationFrame(() => {
-        queued = false;
-        ensureButton(state);
-      });
+      win.requestAnimationFrame(
+        guarded(() => {
+          queued = false;
+          ensureButton(state);
+        }),
+      );
     });
     observer.observe(win.document.body, { childList: true, subtree: true });
 
     me.cleanup = () => {
       observer.disconnect();
-      if (handle && typeof handle.unregister === "function") handle.unregister();
+      win.clearInterval(timer);
+      if (subscription && typeof subscription.Unregister === "function") subscription.Unregister();
       const row = win.document.getElementById(ROW_ID);
       if (row) row.remove();
     };
@@ -211,7 +256,9 @@ const HKUpdateAll = (() => {
 
   return {
     ROW_ID,
-    pendingAppIds,
+    REFRESH_MS,
+    waitingAppIds,
+    readStore,
     upNextHeading,
     findUpNextPanel,
     label,
@@ -219,6 +266,7 @@ const HKUpdateAll = (() => {
     startedLabel,
     renderState,
     startAll,
+    guarded,
     ensureButton,
     install,
   };

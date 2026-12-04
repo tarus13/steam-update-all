@@ -7,7 +7,8 @@ const SOURCE = readFileSync(new URL("../../button/update-all.js", import.meta.ur
 const CODE = SOURCE.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
 
 const ALLOWED = {
-  downloads: ["RegisterForDownloadItems", "ResumeAppUpdate"],
+  downloads: ["ResumeAppUpdate"],
+  store: ["AllTransfers", "CurrentViewingRemoteClientID", "RegisterForDownloadItemsUpdate"],
   localization: ["LocalizeString"],
 };
 
@@ -29,6 +30,13 @@ describe.skipIf(INSTRUMENTED)("Steam API allowlist", () => {
     expect(new Set(used)).toEqual(new Set(ALLOWED.downloads));
   });
 
+  it("only reads the allowed parts of Steam's downloads store", () => {
+    // `store.` is the downloadsStore everywhere in the button; `.AllTransfers` etc. via `in` too.
+    const used = members("store").filter((m) => m !== "store");
+    expect(new Set(used)).toEqual(new Set(ALLOWED.store));
+    expect(members("downloadsStore")).toEqual([]);
+  });
+
   it("only calls the allowed localization function", () => {
     expect(new Set(members("localization"))).toEqual(new Set(ALLOWED.localization));
   });
@@ -46,10 +54,10 @@ describe.skipIf(INSTRUMENTED)("Steam API allowlist", () => {
   });
 
   it("reaches Steam objects only through the vetted helper", () => {
-    // Every SteamClient / LocalizationManager reference lives inside steamApi().
+    // Every SteamClient / downloadsStore / LocalizationManager reference lives inside steamApi().
     const start = CODE.indexOf("function steamApi(");
     const end = CODE.indexOf("\n  }\n", start);
     const outside = CODE.slice(0, start) + CODE.slice(end);
-    expect(outside).not.toMatch(/SteamClient|LocalizationManager/);
+    expect(outside).not.toMatch(/SteamClient|downloadsStore|LocalizationManager/);
   });
 });

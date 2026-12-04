@@ -1,7 +1,8 @@
 <#
   Read-only diagnostic for "button is grey but updates are waiting" (Windows).
   Run in PowerShell with Steam open (and the debug port on). Prints Steam's download list
-  as the button sees it, and the button's own state. Changes nothing.
+  from Steam's own downloads store (no listeners added), and the button's own state.
+  Changes nothing.
 #>
 function Ask($url, $js) {
   $ws = New-Object System.Net.WebSockets.ClientWebSocket
@@ -21,7 +22,7 @@ function Ask($url, $js) {
 $pages = Invoke-RestMethod http://127.0.0.1:8080/json
 $shared = ($pages | Where-Object title -eq 'SharedJSContext' | Select-Object -First 1).webSocketDebuggerUrl
 $main = ($pages | Where-Object title -eq 'Steam' | Select-Object -First 1).webSocketDebuggerUrl
-"DOWNLOAD LIST:"
-Ask $shared 'new Promise(r=>{SteamClient.Downloads.RegisterForDownloadItems((p,items)=>r(JSON.stringify({paused:p,groups:items.map(i=>({client:i.remote_client_id,items:i.item_data.map(d=>({app:d.appid,done:d.completed,active:d.active,paused:d.paused,queue:d.queue_index,deferred:d.deferred_time}))}))})));setTimeout(()=>r("no answer from Steam"),5000)})'
+"STEAM'S DOWNLOADS STORE (what the Downloads page shows):"
+Ask $shared 'JSON.stringify({viewing:downloadsStore.CurrentViewingRemoteClientID,all:(downloadsStore.AllTransfers||[]).map(d=>({app:d.appid,done:d.completed,active:d.active,paused:d.paused,queue:d.queue_index,deferred:d.deferred_time})),scheduled:(downloadsStore.ScheduledTransfers||[]).map(d=>d.appid),queued:(downloadsStore.QueuedTransfers||[]).map(d=>d.appid),unqueued:(downloadsStore.UnqueuedTransfers||[]).map(d=>d.appid)})'
 "BUTTON:"
 Ask $main 'JSON.stringify({version:window.__hkUpdateAll&&window.__hkUpdateAll.v,text:(document.querySelector("#hk-update-all-row button")||{}).textContent,hasOpenerApi:!!(window.opener&&window.opener.SteamClient&&window.opener.SteamClient.Downloads),hasOwnApi:!!(window.SteamClient&&window.SteamClient.Downloads)})'
