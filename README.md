@@ -45,7 +45,7 @@ Uninstall removes all of that. Nothing is changed for other users or outside the
 
 ## Code signing policy
 
-Windows releases are being set up for free code signing provided by [SignPath.io](https://about.signpath.io), certificate by [SignPath Foundation](https://signpath.org). See the [Code signing policy](CODE_SIGNING_POLICY.md).
+The Windows program is not code-signed yet. Every release is built by GitHub Actions from this repository, and `SHA256SUMS.txt` lets you check the download. See the [Code signing policy](CODE_SIGNING_POLICY.md).
 
 ## Development
 

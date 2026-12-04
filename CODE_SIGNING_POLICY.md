@@ -1,14 +1,15 @@
 # Code signing policy
 
-Windows releases will be signed once the project is accepted by SignPath Foundation:
-free code signing provided by [SignPath.io](https://about.signpath.io), certificate by
-[SignPath Foundation](https://signpath.org).
+Windows releases are not code-signed yet. The project plans to apply for free open-source
+code signing again once it is better established. Until then, check downloads against the
+`SHA256SUMS.txt` file published with every release.
 
 ## What gets signed
 
-Only `steam-update-all.exe` from this repository's GitHub releases. Every release is built
-by GitHub Actions (`.github/workflows/release.yml`) from the tagged source in this
-repository, after all tests and quality checks pass. Nothing is built or signed by hand.
+When signing starts: only `steam-update-all.exe` from this repository's GitHub releases.
+Every release is built by GitHub Actions (`.github/workflows/release.yml`) from the tagged
+source in this repository, after all tests and quality checks pass. Nothing is built or
+signed by hand.
 
 ## Team roles
 
@@ -17,7 +18,7 @@ This is a one-person project. The maintainer, [tarus13](https://github.com/tarus
 - **Committer and reviewer:** writes and reviews every change.
 - **Approver:** approves each signing request before a release is signed.
 
-The maintainer uses multi-factor authentication on GitHub and SignPath.
+The maintainer uses multi-factor authentication on GitHub.
 
 ## Privacy
 
