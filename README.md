@@ -7,6 +7,10 @@ waiting).
 
 ![The Update All button above "Up Next" on Steam's Downloads page](docs/update-all-button.png)
 
+In Big Picture (works with a controller):
+
+![The Update All button in Big Picture, lined up with Steam's own buttons](docs/update-all-big-picture.png)
+
 Linux and Windows. macOS is not supported yet.
 
 ## Install
