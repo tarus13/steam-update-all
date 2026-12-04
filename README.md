@@ -5,6 +5,8 @@ This adds an **Update All** button to the Downloads page, above "Up Next", in th
 window and in Big Picture (where it works with a controller and shows only when updates are
 waiting).
 
+![The Update All button above "Up Next" on Steam's Downloads page](docs/update-all-button.png)
+
 Linux and Windows. macOS is not supported yet.
 
 ## Install
