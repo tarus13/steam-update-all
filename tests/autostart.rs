@@ -326,3 +326,79 @@ fn windows_moves_a_program_out_of_the_way() {
     assert!(moved.exists());
     std::fs::remove_file(moved).unwrap();
 }
+
+#[test]
+fn linux_package_copy_uses_the_packaged_service() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = env_in(dir.path());
+    // A leftover home-folder service from an earlier non-package install.
+    install(
+        Os::Linux,
+        &env,
+        Path::new("/home/x/.local/share/steam-update-all/steam-update-all"),
+        &mut FakeRunner::default(),
+    )
+    .unwrap();
+    let unit = unit_path(&env).unwrap();
+    assert!(unit.exists());
+    let mut r = FakeRunner::default();
+    install(
+        Os::Linux,
+        &env,
+        Path::new("/usr/bin/steam-update-all"),
+        &mut r,
+    )
+    .unwrap();
+    assert!(!unit.exists());
+    assert_eq!(
+        r.calls,
+        [
+            "systemctl --user daemon-reload",
+            "systemctl --user enable steam-update-all.service",
+            "systemctl --user restart steam-update-all.service",
+        ]
+    );
+    // Already gone: fine.
+    install(
+        Os::Linux,
+        &env,
+        Path::new("/usr/bin/steam-update-all"),
+        &mut FakeRunner::default(),
+    )
+    .unwrap();
+    // The unit path is a folder: reported.
+    std::fs::create_dir_all(&unit).unwrap();
+    assert!(
+        install(
+            Os::Linux,
+            &env,
+            Path::new("/usr/bin/steam-update-all"),
+            &mut FakeRunner::default()
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn enabled_package_service_counts_as_installed() {
+    let dir = tempfile::tempdir().unwrap();
+    let env = env_in(dir.path());
+    assert!(!is_installed(Os::Linux, &env));
+    let wants = dir
+        .path()
+        .join(".config/systemd/user/graphical-session.target.wants");
+    std::fs::create_dir_all(&wants).unwrap();
+    std::fs::write(wants.join("steam-update-all.service"), "").unwrap();
+    assert!(is_installed(Os::Linux, &env));
+    assert!(!is_installed(Os::Linux, &Env::default()));
+}
+
+#[test]
+fn packaged_service_file_matches_the_program() {
+    // packaging/steam-update-all.service is what the Linux package installs system-wide.
+    let shipped = include_str!("../packaging/steam-update-all.service");
+    assert_eq!(
+        shipped,
+        systemd_unit(Path::new("/usr/bin/steam-update-all"))
+    );
+}

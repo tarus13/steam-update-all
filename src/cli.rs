@@ -56,6 +56,12 @@ pub fn parse<S: AsRef<str>>(args: &[S]) -> Result<Command, UsageError> {
     }
 }
 
+/// Question when started with no arguments and not yet installed (dialogs).
+pub const ASK_INSTALL: &str = "Add an \"Update All\" button to Steam's Downloads page?\n\n\
+It runs in the background for your user only.";
+/// Question when started with no arguments and already installed (dialogs).
+pub const ASK_UNINSTALL: &str = "Steam Update All is installed.\n\nUninstall it?";
+
 pub const HELP: &str = "\
 Steam Update All: an \"Update All\" button on Steam's Downloads page.
 
@@ -118,22 +124,44 @@ fn same_file(a: &Path, b: &Path) -> bool {
     }
 }
 
-/// Sets everything up. Returns messages for the user.
-pub fn install<D: DevTools, R: Runner>(
-    ctx: &mut Context<D, R>,
-) -> Result<Vec<String>, CommandError> {
-    let root = ctx.steam_root()?;
-    let config = ctx.config_dir()?;
+/// Puts the program where it runs from and returns that path. A copy installed by a Linux
+/// package stays where it is (and replaces an earlier copy in the home folder); otherwise
+/// the running program is copied into the user's program folder.
+fn place_program<D: DevTools, R: Runner>(
+    ctx: &Context<D, R>,
+    previous: Option<&State>,
+) -> Result<PathBuf, CommandError> {
+    if ctx.os == Os::Linux && paths::is_system_copy(&ctx.current_exe) {
+        let exe = ctx.current_exe.clone();
+        if let Some(old) = previous.map(|p| &p.installed_exe)
+            && *old != exe
+        {
+            remove_installed_copy(ctx.os, &ctx.current_exe, old)?;
+            if let Some(dir) = old.parent() {
+                let _ = fs::remove_dir(dir);
+            }
+        }
+        return Ok(exe);
+    }
     let exe = ctx.installed_exe()?;
-    let previous = state::load(&config)?;
-
-    autostart::stop(ctx.os, ctx.runner);
     if !same_file(&ctx.current_exe, &exe) {
         if let Some(dir) = exe.parent() {
             fs::create_dir_all(dir)?;
         }
         fs::copy(&ctx.current_exe, &exe)?;
     }
+    Ok(exe)
+}
+
+/// Sets everything up. Returns messages for the user.
+pub fn install<D: DevTools, R: Runner>(
+    ctx: &mut Context<D, R>,
+) -> Result<Vec<String>, CommandError> {
+    let root = ctx.steam_root()?;
+    let config = ctx.config_dir()?;
+    let previous = state::load(&config)?;
+    autostart::stop(ctx.os, ctx.runner);
+    let exe = place_program(ctx, previous.as_ref())?;
 
     let change = debug_flag::ensure(&root)?;
     let created_before = previous.is_some_and(|p| p.created_flag && p.steam_root == root);
@@ -192,6 +220,10 @@ fn undo_flag(saved: Option<&State>) -> io::Result<Option<String>> {
 
 /// Deletes the installed copy of the helper (unless it is the program running right now).
 pub fn remove_installed_copy(os: Os, current_exe: &Path, exe: &Path) -> io::Result<Option<String>> {
+    // A package's copy belongs to the package manager (pamac/pacman removes it).
+    if paths::is_system_copy(exe) {
+        return Ok(None);
+    }
     // Windows can't delete the running program (Linux can): move it out of the way instead.
     if os == Os::Windows && same_file(current_exe, exe) {
         return Ok(autostart::move_running_exe_away(exe)

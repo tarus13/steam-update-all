@@ -506,3 +506,84 @@ fn uninstall_keeps_folders_that_still_hold_other_files() {
     assert!(note.exists());
     assert!(w.config().join("also-theirs").exists());
 }
+
+/// A copy installed by a Linux package lives under /usr: install uses it as it is.
+#[test]
+fn install_from_a_package_uses_the_system_copy_and_its_service() {
+    let w = World::new();
+    let down = FakeSteam::down();
+    let system = PathBuf::from("/usr/bin/steam-update-all");
+    let mut runner = FakeRunner::default();
+    let out = cli::install(&mut ctx(&w, &down, &mut runner, &system)).unwrap();
+    assert_eq!(out[0], "Steam Update All is installed and running.");
+    assert!(
+        !w.installed().exists(),
+        "nothing copied into the home folder"
+    );
+    let saved = state::load(&w.config()).unwrap().unwrap();
+    assert_eq!(saved.installed_exe, system);
+    assert!(
+        !w.home
+            .join(".config/systemd/user/steam-update-all.service")
+            .exists(),
+        "the package's service is used, not a copy in the home folder"
+    );
+    assert!(
+        runner
+            .calls
+            .iter()
+            .any(|c| c.ends_with("enable steam-update-all.service"))
+    );
+}
+
+#[test]
+fn switching_to_the_package_removes_the_home_copy() {
+    let w = World::new();
+    let down = FakeSteam::down();
+    cli::install(&mut ctx(&w, &down, &mut FakeRunner::default(), &w.download)).unwrap();
+    assert!(w.installed().exists());
+    let unit = w.home.join(".config/systemd/user/steam-update-all.service");
+    assert!(unit.exists());
+    let system = PathBuf::from("/usr/bin/steam-update-all");
+    cli::install(&mut ctx(&w, &down, &mut FakeRunner::default(), &system)).unwrap();
+    assert!(!w.installed().exists(), "old home copy removed");
+    assert!(
+        !w.installed().parent().unwrap().exists(),
+        "its empty folder too"
+    );
+    assert!(
+        !unit.exists(),
+        "old service removed so the package's one is used"
+    );
+    assert!(
+        state::load(&w.config()).unwrap().unwrap().created_flag,
+        "flag ownership kept"
+    );
+    // Installing again from the package: nothing else to switch.
+    cli::install(&mut ctx(&w, &down, &mut FakeRunner::default(), &system)).unwrap();
+}
+
+#[test]
+fn uninstall_leaves_the_package_copy_to_the_package_manager() {
+    let w = World::new();
+    let down = FakeSteam::down();
+    let system = PathBuf::from("/usr/bin/steam-update-all");
+    cli::install(&mut ctx(&w, &down, &mut FakeRunner::default(), &system)).unwrap();
+    let out = cli::uninstall(&mut ctx(&w, &down, &mut FakeRunner::default(), &system)).unwrap();
+    assert_eq!(out[0], "Steam Update All is uninstalled.");
+    assert_eq!(state::load(&w.config()).unwrap(), None);
+    assert_eq!(
+        cli::remove_installed_copy(Os::Linux, &w.download, &system).unwrap(),
+        None
+    );
+}
+
+#[test]
+fn dialog_questions() {
+    assert!(cli::ASK_INSTALL.starts_with("Add an \"Update All\" button"));
+    assert!(cli::ASK_INSTALL.ends_with("It runs in the background for your user only."));
+    assert_eq!(
+        cli::ASK_UNINSTALL,
+        "Steam Update All is installed.\n\nUninstall it?"
+    );
+}

@@ -116,6 +116,13 @@ pub fn run_command(exe: &Path) -> String {
     format!("\"{}\" run", exe.display())
 }
 
+fn remove_if_present(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
 fn missing_home() -> io::Error {
     io::Error::new(io::ErrorKind::NotFound, "no home/config folder found")
 }
@@ -141,10 +148,16 @@ pub fn install(os: Os, env: &Env, exe: &Path, runner: &mut impl Runner) -> io::R
     match os {
         Os::Linux => {
             let unit = unit_path(env).ok_or_else(missing_home)?;
-            if let Some(dir) = unit.parent() {
-                fs::create_dir_all(dir)?;
+            if crate::paths::is_system_copy(exe) {
+                // The package ships the service; a leftover one in the home folder would
+                // override it, so remove that.
+                remove_if_present(&unit)?;
+            } else {
+                if let Some(dir) = unit.parent() {
+                    fs::create_dir_all(dir)?;
+                }
+                fs::write(&unit, systemd_unit(exe))?;
             }
-            fs::write(&unit, systemd_unit(exe))?;
             runner.run("systemctl", &["--user", "daemon-reload"])?;
             runner.run("systemctl", &["--user", "enable", SERVICE_NAME])?;
             runner.run("systemctl", &["--user", "restart", SERVICE_NAME])
@@ -160,11 +173,7 @@ pub fn uninstall(os: Os, env: &Env, runner: &mut impl Runner) -> io::Result<()> 
         Os::Linux => {
             let _ = runner.run("systemctl", &["--user", "disable", SERVICE_NAME]);
             if let Some(unit) = unit_path(env) {
-                match fs::remove_file(unit) {
-                    Ok(()) => {}
-                    Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-                    Err(e) => return Err(e),
-                }
+                remove_if_present(&unit)?;
             }
             runner.run("systemctl", &["--user", "daemon-reload"])
         }
@@ -172,10 +181,17 @@ pub fn uninstall(os: Os, env: &Env, runner: &mut impl Runner) -> io::Result<()> 
     }
 }
 
-/// Whether the login entry exists.
+/// Whether the login entry exists (Linux: the service is enabled for this user).
 pub fn is_installed(os: Os, env: &Env) -> bool {
     match os {
-        Os::Linux => unit_path(env).is_some_and(|u| u.exists()),
+        Os::Linux => {
+            unit_path(env).is_some_and(|u| u.exists())
+                || env.config_home().is_some_and(|c| {
+                    c.join("systemd/user/graphical-session.target.wants")
+                        .join(SERVICE_NAME)
+                        .exists()
+                })
+        }
         Os::Windows => windows::is_installed(),
     }
 }

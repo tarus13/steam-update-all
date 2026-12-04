@@ -1,0 +1,30 @@
+# Maintainer: tarus13 <55799343+tarus13@users.noreply.github.com>
+
+pkgname=steam-update-all-bin
+pkgver=1.2
+pkgrel=1
+pkgdesc='Adds an "Update All" button to the Steam client'"'"'s Downloads page (desktop and Big Picture)'
+arch=('x86_64')
+url='https://github.com/tarus13/steam-update-all'
+license=('MIT')
+optdepends=('kdialog: setup dialogs on KDE Plasma'
+            'zenity: setup dialogs on other desktops')
+provides=('steam-update-all')
+conflicts=('steam-update-all')
+install=steam-update-all.install
+_release="$url/releases/download/v$pkgver"
+source=("steam-update-all-$pkgver::$_release/steam-update-all"
+        "steam-update-all-$pkgver.service::$_release/steam-update-all.service"
+        "steam-update-all-$pkgver.desktop::$_release/steam-update-all.desktop"
+        "LICENSE-$pkgver::$_release/LICENSE")
+sha256sums=('SKIP'
+            'SKIP'
+            'SKIP'
+            'SKIP')
+
+package() {
+  install -Dm755 "steam-update-all-$pkgver" "$pkgdir/usr/bin/steam-update-all"
+  install -Dm644 "steam-update-all-$pkgver.service" "$pkgdir/usr/lib/systemd/user/steam-update-all.service"
+  install -Dm644 "steam-update-all-$pkgver.desktop" "$pkgdir/usr/share/applications/steam-update-all.desktop"
+  install -Dm644 "LICENSE-$pkgver" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

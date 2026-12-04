@@ -1,0 +1,13 @@
+[Unit]
+Description=Steam Update All (adds an Update All button to Steam's Downloads page)
+After=graphical-session.target
+PartOf=graphical-session.target
+
+[Service]
+ExecStart="/usr/bin/steam-update-all" run
+Restart=on-failure
+RestartSec=10
+Nice=10
+
+[Install]
+WantedBy=graphical-session.target

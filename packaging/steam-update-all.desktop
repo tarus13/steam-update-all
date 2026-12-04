@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=Steam Update All
+GenericName=Update all Steam games
+Comment=Turn the Update All button for Steam's Downloads page on or off
+Exec=steam-update-all
+Icon=system-software-update
+Terminal=false
+Categories=Game;Utility;
+Keywords=steam;update;games;download;
+StartupNotify=false

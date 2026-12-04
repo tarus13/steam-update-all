@@ -94,9 +94,14 @@ jobs:
           test "$(ls | sort | tr '\n' ' ')" = "steam-update-all steam-update-all.exe "
           chmod +x steam-update-all
           test "$(./steam-update-all --version)" = "$(grep -m1 '^version' ../Cargo.toml | cut -d'"' -f2)"
+      - name: Linux package files (used by the AUR package)
+        run: cp packaging/steam-update-all.service packaging/steam-update-all.desktop LICENSE dist/
       - name: Checksums
         working-directory: dist
-        run: sha256sum steam-update-all steam-update-all.exe > SHA256SUMS.txt && cat SHA256SUMS.txt
+        run: |
+          sha256sum steam-update-all steam-update-all.exe steam-update-all.service \
+            steam-update-all.desktop LICENSE > SHA256SUMS.txt
+          cat SHA256SUMS.txt
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -104,4 +109,5 @@ jobs:
           gh release create "$GITHUB_REF_NAME" \
             --title "Steam Update All $GITHUB_REF_NAME" \
             --notes-file RELEASE_NOTES.md \
-            dist/steam-update-all dist/steam-update-all.exe dist/SHA256SUMS.txt
+            dist/steam-update-all dist/steam-update-all.exe dist/steam-update-all.service \
+            dist/steam-update-all.desktop dist/LICENSE dist/SHA256SUMS.txt

@@ -1,0 +1,14 @@
+post_install() {
+  echo "==> To turn on the Update All button for your user, open \"Steam Update All\""
+  echo "    from the app menu (or run: steam-update-all install). Each user opts in."
+}
+
+post_upgrade() {
+  echo "==> Steam Update All was upgraded; it picks up the new version at your next login"
+  echo "    (or now: systemctl --user restart steam-update-all.service)."
+}
+
+pre_remove() {
+  echo "==> Before removing, each user who turned it on should run: steam-update-all uninstall"
+  echo "    (it also removes Steam's debug-port file if it created it)."
+}

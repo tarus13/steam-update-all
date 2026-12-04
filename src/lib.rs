@@ -7,6 +7,8 @@ pub mod autostart;
 pub mod cli;
 pub mod debug_flag;
 pub mod devtools;
+#[cfg(unix)]
+pub mod dialogs;
 pub mod injector;
 pub mod paths;
 pub mod payload;

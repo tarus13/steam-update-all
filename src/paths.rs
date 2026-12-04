@@ -124,6 +124,12 @@ pub fn install_dir(os: Os, env: &Env) -> Option<PathBuf> {
     }
 }
 
+/// True for a copy installed by a Linux package (under /usr), as opposed to one that
+/// `install` copied into the user's home folder.
+pub fn is_system_copy(exe: &Path) -> bool {
+    exe.starts_with("/usr")
+}
+
 pub fn exe_name(os: Os) -> &'static str {
     match os {
         Os::Linux => "steam-update-all",

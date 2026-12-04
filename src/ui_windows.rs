@@ -55,16 +55,9 @@ pub fn choose_interactive() -> Choice {
     }
     let installed = is_installed();
     let (question, command) = if installed {
-        (
-            "Steam Update All is installed.\n\nUninstall it?",
-            Command::Uninstall,
-        )
+        (steam_update_all::cli::ASK_UNINSTALL, Command::Uninstall)
     } else {
-        (
-            "Add an \"Update All\" button to Steam's Downloads page?\n\n\
-             It runs in the background for your Windows user only.",
-            Command::Install,
-        )
+        (steam_update_all::cli::ASK_INSTALL, Command::Install)
     };
     if message_box(question, MB_YESNO | MB_ICONQUESTION) == IDYES {
         Choice::Run(command)

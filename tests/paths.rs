@@ -196,3 +196,14 @@ fn reads_steams_registry_entry() {
         .unwrap();
     assert_eq!(Env::from_system().steam_registry_path, None);
 }
+
+#[test]
+fn package_copies_live_under_usr() {
+    assert!(is_system_copy(Path::new("/usr/bin/steam-update-all")));
+    assert!(is_system_copy(Path::new("/usr/local/bin/steam-update-all")));
+    assert!(!is_system_copy(Path::new(
+        "/home/u/.local/share/steam-update-all/steam-update-all"
+    )));
+    assert!(!is_system_copy(Path::new("/usrx/bin/steam-update-all")));
+    assert!(!is_system_copy(Path::new("usr/bin/steam-update-all")));
+}
