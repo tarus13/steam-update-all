@@ -460,14 +460,25 @@ fn removing_the_installed_copy() {
         cli::remove_installed_copy(Os::Linux, &w.download, &other).unwrap(),
         None
     );
-    // It's the running program on Windows: moved away (here, on a non-Windows build, that
-    // isn't possible, so the user is told where it is and it stays).
+    // It's the running program on Windows: moved out of the way (only a Windows build can do
+    // that; elsewhere the user is told where it is and it stays).
     let me = &w.download;
-    assert_eq!(
-        cli::remove_installed_copy(Os::Windows, me, me).unwrap(),
-        Some(format!("You can now delete {}.", me.display()))
-    );
-    assert!(me.exists());
+    let answer = cli::remove_installed_copy(Os::Windows, me, me).unwrap();
+    if cfg!(windows) {
+        assert_eq!(answer, None);
+        assert!(!me.exists());
+        let moved = std::env::temp_dir().join(format!(
+            "steam-update-all-removed-{}.exe",
+            std::process::id()
+        ));
+        fs::rename(&moved, me).unwrap();
+    } else {
+        assert_eq!(
+            answer,
+            Some(format!("You can now delete {}.", me.display()))
+        );
+        assert!(me.exists());
+    }
     // On Linux the running program can simply be deleted.
     assert_eq!(cli::remove_installed_copy(Os::Linux, me, me).unwrap(), None);
     assert!(!me.exists());
