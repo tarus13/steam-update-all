@@ -15,12 +15,17 @@ pub const POLL_STEAM_UP: Duration = Duration::from_secs(1);
 pub const POLL_STEAM_DOWN: Duration = Duration::from_secs(2);
 /// How often to re-check a window that already has the button.
 pub const RECHECK: Duration = Duration::from_secs(60);
+/// First retry for a window whose Steam parts aren't there yet. Steam answers before it has
+/// finished loading (seen in SteamOS Game Mode, where Steam starts with the session), so try
+/// again soon, doubling the wait each time up to [`RECHECK`].
+pub const NO_API_RETRY: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Event {
     /// The button was put into window `id`.
     Injected(Kind, String),
-    /// Window `id` doesn't offer the needed parts (Steam changed?).
+    /// Window `id` still lacks the needed parts after about a minute of retries (Steam
+    /// changed?). Reported once, when the retries have slowed to [`RECHECK`].
     NoApi(Kind, String),
     /// Window `id` couldn't be reached or the script failed.
     Failed(Kind, String, String),
@@ -43,10 +48,19 @@ impl Tick {
     }
 }
 
+/// When a window was last checked and how long to leave it alone afterwards.
+#[derive(Debug, Clone, Copy)]
+struct Checked {
+    at: Instant,
+    wait: Duration,
+    /// The window answered "no-api" (Steam's parts were missing).
+    no_api: bool,
+}
+
 pub struct Injector {
     jobs: Vec<(Kind, String)>,
     recheck: Duration,
-    checked: HashMap<String, Instant>,
+    checked: HashMap<String, Checked>,
 }
 
 impl Injector {
@@ -81,8 +95,8 @@ impl Injector {
         for (kind, expression) in &self.jobs {
             for target in of_kind(&targets, *kind) {
                 live.insert(target.id.clone());
-                if let Some(last) = self.checked.get(&target.id)
-                    && now.duration_since(*last) < self.recheck
+                if let Some(c) = self.checked.get(&target.id)
+                    && now.duration_since(c.at) < c.wait
                 {
                     continue;
                 }
@@ -91,12 +105,29 @@ impl Injector {
                 };
                 match devtools.evaluate(ws_url, expression) {
                     Ok(answer) => {
+                        let before = self.checked.get(&target.id).copied();
+                        let mut entry = Checked {
+                            at: now,
+                            wait: self.recheck,
+                            no_api: false,
+                        };
                         match answer.as_str() {
                             "injected" => events.push(Event::Injected(*kind, target.id.clone())),
-                            "no-api" => events.push(Event::NoApi(*kind, target.id.clone())),
+                            "no-api" => {
+                                entry.no_api = true;
+                                entry.wait = match before {
+                                    Some(b) if b.no_api => (b.wait * 2).min(self.recheck),
+                                    _ => NO_API_RETRY.min(self.recheck),
+                                };
+                                let was_slow =
+                                    before.is_some_and(|b| b.no_api && b.wait >= self.recheck);
+                                if entry.wait >= self.recheck && !was_slow {
+                                    events.push(Event::NoApi(*kind, target.id.clone()));
+                                }
+                            }
                             _ => {}
                         }
-                        self.checked.insert(target.id.clone(), now);
+                        self.checked.insert(target.id.clone(), entry);
                     }
                     Err(e) => {
                         events.push(Event::Failed(*kind, target.id.clone(), e.to_string()));

@@ -85,17 +85,79 @@ fn rechecks_only_after_the_interval() {
 }
 
 #[test]
-fn reports_missing_download_controls_and_waits_before_retrying() {
+fn retries_missing_parts_soon_then_slower_and_reports_once() {
+    // Steam answers before it has finished loading (SteamOS Game Mode): retry after 1 s,
+    // doubling up to RECHECK; only then is it news.
+    assert_eq!(NO_API_RETRY, Duration::from_secs(1));
     let steam = FakeSteam::with_targets(vec![window("A", "Steam")]);
+    // Answers in order: 8 x no-api, then injected, then no-api twice.
+    for _ in 0..8 {
+        steam.answer(Ok("no-api"));
+    }
+    steam.answer(Ok("injected"));
+    steam.answer(Ok("no-api"));
     steam.answer(Ok("no-api"));
     let mut inj = injector();
+    let mut t = Instant::now();
+    let mut evals = 0;
+    for wait in [1u64, 2, 4, 8, 16, 32] {
+        assert!(
+            inj.tick(&steam, t).events.is_empty(),
+            "quiet while Steam loads"
+        );
+        evals += 1;
+        assert_eq!(steam.eval_count(), evals);
+        inj.tick(
+            &steam,
+            t + Duration::from_secs(wait) - Duration::from_millis(1),
+        );
+        assert_eq!(steam.eval_count(), evals, "waits {wait} s");
+        t += Duration::from_secs(wait);
+    }
+    assert_eq!(
+        inj.tick(&steam, t).events,
+        vec![Event::NoApi(Kind::MainWindow, "A".into())]
+    );
+    inj.tick(&steam, t + RECHECK - Duration::from_millis(1));
+    assert_eq!(steam.eval_count(), evals + 1, "now only once a minute");
+    t += RECHECK;
+    assert!(inj.tick(&steam, t).events.is_empty(), "reported only once");
+    // Steam finished loading: the button goes in and normal rechecks resume.
+    t += RECHECK;
+    assert_eq!(
+        inj.tick(&steam, t).events,
+        vec![Event::Injected(Kind::MainWindow, "A".into())]
+    );
+    inj.tick(&steam, t + RECHECK);
+    inj.tick(
+        &steam,
+        t + RECHECK + NO_API_RETRY - Duration::from_millis(1),
+    );
+    assert_eq!(
+        steam.eval_count(),
+        evals + 4,
+        "a fresh no-api starts at 1 s again"
+    );
+    inj.tick(&steam, t + RECHECK + NO_API_RETRY);
+    assert_eq!(steam.eval_count(), evals + 5);
+}
+
+#[test]
+fn a_short_recheck_caps_the_retry_and_reports_at_once() {
+    let steam = FakeSteam::with_targets(vec![window("A", "Steam")]);
+    steam.answer(Ok("no-api"));
+    steam.answer(Ok("no-api"));
+    let short = Duration::from_millis(500);
+    let mut inj = Injector::new(vec![(Kind::MainWindow, "EXPR".into())], short);
     let t0 = Instant::now();
     assert_eq!(
         inj.tick(&steam, t0).events,
         vec![Event::NoApi(Kind::MainWindow, "A".into())]
     );
-    inj.tick(&steam, t0 + Duration::from_secs(5));
+    inj.tick(&steam, t0 + short - Duration::from_millis(1));
     assert_eq!(steam.eval_count(), 1);
+    assert!(inj.tick(&steam, t0 + short).events.is_empty());
+    assert_eq!(steam.eval_count(), 2);
 }
 
 #[test]
@@ -246,7 +308,11 @@ fn each_kind_of_window_gets_its_own_script() {
 fn background_problems_are_reported_as_such() {
     let steam = FakeSteam::with_targets(vec![window("S", "SharedJSContext")]);
     steam.answer(Ok("no-api"));
-    let mut inj = Injector::new(vec![(Kind::Background, "B".into())], RECHECK);
+    // A recheck shorter than the first retry reports at once (see the retry test).
+    let mut inj = Injector::new(
+        vec![(Kind::Background, "B".into())],
+        Duration::from_millis(1),
+    );
     assert_eq!(
         inj.tick(&steam, Instant::now()).events,
         vec![Event::NoApi(Kind::Background, "S".into())]

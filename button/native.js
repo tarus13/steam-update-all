@@ -24,6 +24,8 @@ const HKNative = (() => {
   const STARTED_MS = 2500;
   const REFRESH_MS = 2000;
   const SEARCH_MS = 1000;
+  const REDRAW_CHECK_MS = 250;
+  const MAX_REDRAWS = 4;
   const FORWARD_REF = Symbol.for("react.forward_ref");
   const FRAGMENT = Symbol.for("react.fragment");
   // Classes every DialogButton has; anything else on a heading button is its size/look.
@@ -174,7 +176,7 @@ const HKNative = (() => {
     const Button = commonButtonType(doc.querySelectorAll("button.DialogButton"));
     const sample = sampleElement(section);
     if (!Button || !sample) return null;
-    return { wrapper: wrapper.type, Button, Component, sample, headerClass: headerButtonClass(doc) };
+    return { wrapper: wrapper.type, Button, Component, sample, headerClass: headerButtonClass(doc), section, doc };
   }
 
   /**
@@ -287,6 +289,38 @@ const HKNative = (() => {
     };
   }
 
+  /** Steam's class components above `fiber`, nearest first, at most `max`. */
+  function classAncestors(fiber, max) {
+    const found = [];
+    for (let f = fiber && fiber.return; f && found.length < max; f = f.return) {
+      if (f.stateNode && typeof f.stateNode.forceUpdate === "function") found.push(f.stateNode);
+    }
+    return found;
+  }
+
+  /**
+   * The hook is placed while the Downloads page is already on screen, and the wrapper only
+   * runs when Steam next redraws it. So ask the class components above the section to redraw,
+   * nearest first and one at a time, until our row is drawn (the nearest ones may just pass
+   * their children through unchanged). Only in Big Picture and only when there is something
+   * to show; otherwise the row would never appear and the redraws would be wasted.
+   * Returns how many components may be asked.
+   */
+  function redrawUntilShown(api, parts) {
+    if (!inGamepadUI({ _reactInternals: parts.section })) return 0;
+    if (readStore(api.store).ids.length === 0) return 0;
+    const owners = classAncestors(parts.section, MAX_REDRAWS);
+    const step = guarded((i) => {
+      // Stryker disable next-line ConditionalExpression,EqualityOperator: equivalent; past the
+      // end owners[i] is undefined, so the guarded call fails and stops just the same.
+      if (i >= owners.length || parts.doc.querySelector(`.${ROW_CLASS}`)) return;
+      owners[i].forceUpdate();
+      api.win.setTimeout(() => step(i + 1), REDRAW_CHECK_MS);
+    });
+    step(0);
+    return owners.length;
+  }
+
   /** Clear All's extra class from any open Steam window, or null. */
   function findHeaderClass(api) {
     for (const popup of Array.from(api.popups.GetPopups())) {
@@ -349,6 +383,7 @@ const HKNative = (() => {
       undo = hookSection(parts, makeButtonClass(api, parts));
       me.hooked = true;
       win.clearInterval(timer);
+      redrawUntilShown(api, parts);
     });
     const timer = win.setInterval(search, SEARCH_MS);
     me.cleanup = () => {
@@ -365,6 +400,8 @@ const HKNative = (() => {
     UP_NEXT_SECTION,
     REFRESH_MS,
     SEARCH_MS,
+    REDRAW_CHECK_MS,
+    MAX_REDRAWS,
     waitingAppIds,
     readStore,
     startAll,
@@ -386,6 +423,8 @@ const HKNative = (() => {
     BUTTON_STYLE,
     makeButtonClass,
     hookSection,
+    classAncestors,
+    redrawUntilShown,
     steamApi,
     searchWindows,
     install,

@@ -228,6 +228,8 @@ describe("interface structure", () => {
     expect(parts.Button).toBe(DialogButton);
     expect(parts.Component).toBe(FakeComponent);
     expect(parts.sample).toBe(SAMPLE);
+    expect(parts.section.stateNode).toBeInstanceOf(Section);
+    expect(parts.doc).toBe(doc);
     expect(parts.headerClass).toBe("hdrCls");
     expect(N.findParts(doc, "  up next ").wrapper).toBe(W);
     expect(N.findParts(doc, "Up").wrapper).toBe(W);
@@ -477,6 +479,100 @@ describe("hookSection", () => {
   });
 });
 
+// ---- redrawing after hooking ---------------------------------------------------------------
+
+/**
+ * A section fiber with Steam-like parents: the wrapper, then class components (`owners`) with
+ * plain components between them; `drawsAt` is the owner whose redraw shows our row.
+ */
+function redrawScene({ gamepad = true, owners = 3, drawsAt = 1, store = fakeStore(waiting(7)) } = {}) {
+  const { doc } = downloadsPage();
+  const instances = [];
+  let top = { memoizedProps: { bInGamepadUI: gamepad }, return: null };
+  for (let i = owners - 1; i >= 0; i -= 1) {
+    const inst = new FakeComponent();
+    inst.forceUpdate = vi.fn(() => {
+      if (i === drawsAt) {
+        const row = doc.createElement("div");
+        row.className = N.ROW_CLASS;
+        doc.body.appendChild(row);
+      }
+    });
+    instances.unshift(inst);
+    top = { memoizedProps: {}, stateNode: null, return: { memoizedProps: {}, stateNode: inst, return: top } };
+  }
+  const wrapperFiber = { memoizedProps: { eSection: 1 }, stateNode: null, return: top };
+  const section = { memoizedProps: { eSection: 1 }, stateNode: new Section(), return: wrapperFiber };
+  vi.useFakeTimers();
+  const { win } = sharedContext({ store });
+  return { api: N.steamApi(win), parts: { section, doc }, instances, doc };
+}
+
+describe("redrawing after hooking", () => {
+  it("lists the class components above a fiber, nearest first, up to a limit", () => {
+    const a = new FakeComponent();
+    const b = new FakeComponent();
+    const c = new FakeComponent();
+    const chain = {
+      return: { stateNode: a, return: { stateNode: { forceUpdate: "no" }, return: { stateNode: null, return: { stateNode: b, return: { stateNode: c, return: null } } } } },
+    };
+    expect(N.classAncestors(chain, 5)).toEqual([a, b, c]);
+    expect(N.classAncestors(chain, 2)).toEqual([a, b]);
+    expect(N.classAncestors({ stateNode: a, return: null }, 5)).toEqual([]); // not itself
+    expect(N.classAncestors(null, 5)).toEqual([]);
+    expect(N.MAX_REDRAWS).toBe(4);
+    expect(N.REDRAW_CHECK_MS).toBe(250);
+  });
+
+  it("redraws one component at a time until the button is on screen", () => {
+    const { api, parts, instances } = redrawScene({ owners: 4, drawsAt: 1 });
+    expect(N.redrawUntilShown(api, parts)).toBe(4);
+    expect(instances[0].forceUpdate).toHaveBeenCalledTimes(1);
+    expect(instances[1].forceUpdate).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(N.REDRAW_CHECK_MS - 1);
+    expect(instances[1].forceUpdate).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(instances[1].forceUpdate).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(10 * N.REDRAW_CHECK_MS);
+    expect(instances[2].forceUpdate).not.toHaveBeenCalled();
+    expect(instances[3].forceUpdate).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("does nothing when the button is already on screen", () => {
+    const { api, parts, instances, doc } = redrawScene();
+    const row = doc.createElement("div");
+    row.className = N.ROW_CLASS;
+    doc.body.appendChild(row);
+    N.redrawUntilShown(api, parts);
+    expect(instances[0].forceUpdate).not.toHaveBeenCalled();
+  });
+
+  it("stops after the last component it may ask", () => {
+    const { api, parts, instances } = redrawScene({ owners: 6, drawsAt: 99 });
+    expect(N.redrawUntilShown(api, parts)).toBe(N.MAX_REDRAWS);
+    vi.advanceTimersByTime(20 * N.REDRAW_CHECK_MS);
+    for (let i = 0; i < N.MAX_REDRAWS; i += 1) expect(instances[i].forceUpdate).toHaveBeenCalledTimes(1);
+    expect(instances[4].forceUpdate).not.toHaveBeenCalled();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("leaves the desktop and an empty list alone", () => {
+    for (const scene of [redrawScene({ gamepad: false }), redrawScene({ store: fakeStore([]) })]) {
+      expect(N.redrawUntilShown(scene.api, scene.parts)).toBe(0);
+      vi.advanceTimersByTime(10 * N.REDRAW_CHECK_MS);
+      for (const inst of scene.instances) expect(inst.forceUpdate).not.toHaveBeenCalled();
+    }
+  });
+
+  it("never lets a failing redraw escape into Steam", () => {
+    const { api, parts, instances } = redrawScene();
+    instances[0].forceUpdate = () => { throw new Error("x"); };
+    expect(() => N.redrawUntilShown(api, parts)).not.toThrow();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
 // ---- install ----------------------------------------------------------------------------
 
 describe("install", () => {
@@ -545,6 +641,16 @@ describe("install", () => {
     pages.push(page);
     vi.advanceTimersByTime(5 * N.SEARCH_MS);
     expect(page.W.render).toBe(original);
+  });
+
+  it("redraws the open Downloads page right after hooking, so the button shows at once", () => {
+    const page = downloadsPage();
+    const owner = new FakeComponent();
+    page.sectionFiber.return.return = { memoizedProps: { bInGamepadUI: true }, stateNode: owner, return: null };
+    const { win } = sharedContext({ pages: [page], store: fakeStore(waiting(3)) });
+    N.install(win, "v1");
+    expect(owner.updates).toBe(1);
+    win.__hkUpdateAllNative.cleanup();
   });
 
   it("finds a translated heading", () => {
