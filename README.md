@@ -29,9 +29,15 @@ Download from [Releases](../../releases/latest), then:
 After the first install, fully quit Steam (**Steam menu > Exit**, not just closing the window) and open it again.
 On a Steam Deck, returning to Game Mode restarts Steam for you.
 
-**Norton** may remove the Windows program as `IDP.Generic`. This is a false positive: Norton
-reacts to the program talking to Steam's built-in browser. On VirusTotal, 68 of 69 engines
-find nothing.
+**Antivirus warnings:** some antivirus programs flag the Windows program because it talks to
+Steam's built-in browser, which looks unusual to them. These are false positives.
+
+- **Norton** may remove it as `IDP.Generic`.
+- **Bitdefender** checked it after a false-positive report and confirmed it is clean
+  (case 01210718, December 2026).
+- Check the current Windows download yourself on
+  [VirusTotal](https://www.virustotal.com/gui/file/2b8609a66a75a099a81c13a63cf0dd6b9dcdbc22609d86a87db4cc992387470f)
+  (results from about 70 antivirus programs).
 
 ## Safety
 
