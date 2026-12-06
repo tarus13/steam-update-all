@@ -2,8 +2,8 @@
 
 Steam delays updates for games you haven't played recently and has no button to start them all.
 This adds an **Update All** button to the Downloads page, above "Up Next", in the desktop
-window and in Big Picture (where it works with a controller and shows only when updates are
-waiting).
+window, in Big Picture and in Steam Deck Game Mode (in the last two it works with a controller
+and shows only when updates are waiting).
 
 ![The Update All button above "Up Next" on Steam's Downloads page](docs/update-all-button.png)
 
@@ -11,7 +11,7 @@ In Big Picture (works with a controller):
 
 ![The Update All button in Big Picture, lined up with Steam's own buttons](docs/update-all-big-picture.png)
 
-Linux and Windows. macOS is not supported yet.
+Linux (including Steam Deck) and Windows. macOS is not supported yet.
 
 ## Install
 
@@ -21,10 +21,13 @@ Download from [Releases](../../releases/latest), then:
   **Settings > Apps > Installed apps** or double-click the program again.
 - **Linux:** download the file ending in `-linux`, then run `chmod +x steam-update-all-*-linux`
   and `./steam-update-all-*-linux install` (`uninstall` and `status` also work).
+- **Steam Deck:** switch to Desktop Mode and install the Linux file as above (in Konsole).
+  The button then also shows in Game Mode.
 - **Bazzite and other Homebrew users:** `brew install tarus13/tap/steam-update-all`, then
   `steam-update-all install`.
 
 After the first install, fully quit Steam (**Steam menu > Exit**, not just closing the window) and open it again.
+On a Steam Deck, returning to Game Mode restarts Steam for you.
 
 **Norton** may remove the Windows program as `IDP.Generic`. This is a false positive: Norton
 reacts to the program talking to Steam's built-in browser. On VirusTotal, 68 of 69 engines
