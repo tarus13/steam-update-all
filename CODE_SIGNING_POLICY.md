@@ -13,7 +13,7 @@ signed by hand.
 
 ## Team roles
 
-This is a one-person project. The maintainer, [tarus13](https://github.com/tarus13), is:
+This is a one-person project. I, the maintainer, [tarus13](https://github.com/tarus13), am:
 
 - **Committer and reviewer:** writes and reviews every change.
 - **Approver:** approves each signing request before a release is signed.
